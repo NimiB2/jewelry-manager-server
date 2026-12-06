@@ -3,6 +3,7 @@ using JewelryManager.Api.Common.Exceptions;
 using JewelryManager.Api.Data;
 using JewelryManager.Api.Data.Entities;
 using JewelryManager.Api.Features.Incomes;
+using JewelryManager.Api.Features.Payments;
 using JewelryManager.Api.Features.Orders.Dtos;
 using JewelryManager.Api.Features.Shopify;
 using Microsoft.EntityFrameworkCore;
@@ -790,6 +791,7 @@ public class OrdersService(AppDbContext db, CurrentUserAccessor tenant)
         line.WorkHours = product is null
             ? 0
             : settings.MaterialHours.GetValueOrDefault(product.Material) + product.AdditionalWorkHours;
+        line.ExpectedMaterialCost = settings.MaterialCostOf(product);
     }
 
     public async Task DeleteOrderAsync(Guid id)
@@ -799,7 +801,8 @@ public class OrdersService(AppDbContext db, CurrentUserAccessor tenant)
         order.CustomerPhone = null;
         order.UpdatedAt = DateTime.UtcNow;
 
-        // A deleted order disappears from the app, so its income and its automatic task go with it.
+        // A deleted order disappears from the app, so its income and its automatic task go with it. Money that
+        // was received for it stays in the books until a refund is recorded (the inbox asks about it).
         await RemoveBooksAsync(order.Id);
         await db.SaveChangesAsync();
     }
@@ -825,6 +828,10 @@ public class OrdersService(AppDbContext db, CurrentUserAccessor tenant)
         if (income is null)
         {
             db.Incomes.Add(OrderIncomeFactory.Create(order, lines));
+
+            // A store order arrives paid: its payment is in the books from the start.
+            if (order.Source == OrderSource.Shopify)
+                OrderPaymentsService.RecordStorePayment(db, order, await db.OrderPayments.AnyAsync(p => p.BusinessId == businessId && p.OrderId == order.Id));
 
             // Only an order that was not on the books yet gets a task, so it never gets a second one.
             if (task is null && withTask) db.Tasks.Add(NewOrderTask(order, lines));
@@ -946,6 +953,7 @@ public class OrdersService(AppDbContext db, CurrentUserAccessor tenant)
                 Quantity = input.Quantity,
                 Note = CleanNote(input.Note),
                 WorkHours = settings.MaterialHours.GetValueOrDefault(product.Material) + product.AdditionalWorkHours,
+                ExpectedMaterialCost = settings.MaterialCostOf(product),
                 // Position in the request, so the order of the lines is the order she arranged.
                 SortOrder = positions?[i] ?? i,
             };
@@ -983,11 +991,18 @@ public class OrdersService(AppDbContext db, CurrentUserAccessor tenant)
             .FirstOrDefaultAsync(s => s.BusinessId == businessId)
             ?? throw new NotFoundException("Settings not found for this business");
 
-        var hours = await db.Materials.AsNoTracking()
-            .Where(m => m.BusinessId == businessId)
-            .ToDictionaryAsync(m => m.Name, m => m.LaborHours);
+        var materials = await db.Materials.AsNoTracking().Where(m => m.BusinessId == businessId).ToListAsync();
+        var additions = await db.ProductAdditions.AsNoTracking()
+            .Where(a => a.BusinessId == businessId)
+            .GroupBy(a => a.ProductId)
+            .Select(g => new { g.Key, Sum = g.Sum(a => a.Price) })
+            .ToDictionaryAsync(x => x.Key, x => x.Sum);
 
-        return new SnapshotSettings(settings.LaborHourRate, settings.TestOrderPrefix, hours);
+        return new SnapshotSettings(
+            settings.LaborHourRate, settings.TestOrderPrefix,
+            materials.ToDictionary(m => m.Name, m => m.LaborHours),
+            materials.ToDictionary(m => m.Name, m => m.PricePerGram),
+            additions);
     }
 
     private async Task<List<string>> GetStageNamesAsync()
@@ -1045,5 +1060,14 @@ public class OrdersService(AppDbContext db, CurrentUserAccessor tenant)
             o.LaborHourRate);
     }
 
-    private record SnapshotSettings(decimal LaborHourRate, string TestPrefix, Dictionary<string, decimal> MaterialHours);
+    private record SnapshotSettings(
+        decimal LaborHourRate, string TestPrefix, Dictionary<string, decimal> MaterialHours,
+        Dictionary<string, decimal> MetalPrices, Dictionary<Guid, decimal> AdditionCosts)
+    {
+        // What the material of one piece should cost by today's catalog: metal by weight, plus its additions.
+        public decimal? MaterialCostOf(Product? product) =>
+            product is null || !MetalPrices.TryGetValue(product.Material, out var perGram)
+                ? null
+                : Math.Round(product.Weight * perGram + AdditionCosts.GetValueOrDefault(product.Id), 2);
+    }
 }

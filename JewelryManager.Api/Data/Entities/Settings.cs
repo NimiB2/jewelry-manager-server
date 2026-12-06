@@ -16,6 +16,12 @@ public class Settings
     // A customer name starting with this marks a test order (numbered from 500 instead of 1000).
     public string TestOrderPrefix { get; set; } = "בדיקה";
 
+    // VAT is reported every this many months (1 or 2). The rate itself is the "vat" fee of the pricing settings.
+    public int VatReportingMonths { get; set; } = 2;
+
+    // An amount always kept in the account, taken off what she can draw.
+    public decimal SafetyBuffer { get; set; }
+
     public DateTime CreatedAt { get; set; }
     public DateTime UpdatedAt { get; set; }
 }

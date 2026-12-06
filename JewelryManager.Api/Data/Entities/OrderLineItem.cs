@@ -26,6 +26,10 @@ public class OrderLineItem
     // Work hours for one piece when the order was made, for the profit calculation later.
     public decimal WorkHours { get; set; }
 
+    // What the material of one piece was expected to cost when the order was made (catalog weight times the
+    // metal price, plus the product's additions). Compared with the material actually bought. Null when unknown.
+    public decimal? ExpectedMaterialCost { get; set; }
+
     // A free note about this item (engraving text, size, a request...).
     public string? Note { get; set; }
 

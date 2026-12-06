@@ -4,88 +4,84 @@ using JewelryManager.Api.Data.Entities;
 namespace JewelryManager.Api.Features.Expenses.Dtos;
 
 /// <summary>
-/// Body of POST /expenses. RepeatEveryMonths turns it into the first row of a recurring series
-/// (a fixed expense: the same amount again every N months).
+/// Body of POST /expenses and PUT /expenses/{id}. The supplier is given by id (picked from her list) or by
+/// name (typed): an unknown name becomes a provisional supplier, never a silent new spelling.
 /// </summary>
-public record CreateExpenseDto(
+public record SaveExpenseDto(
     DateOnly Date,
-    ExpenseCategory Category,
-    [Required, MaxLength(300)] string Description,
     [Range(0.01, 100_000_000)] decimal Amount,
-    [Range(1, 24)] int? RepeatEveryMonths,
-    // One of the names from her expense types list.
-    [MaxLength(100)] string? TypeName = null,
-    // The order this expense was made for (optional).
+    [MaxLength(300)] string? Description,
+    [Range(0, 100_000_000)] decimal? VatAmount = null,
+    Guid? SupplierId = null,
+    [MaxLength(100)] string? SupplierName = null,
+    Guid? CategoryId = null,
+    [MaxLength(100)] string? CategoryName = null,
     Guid? OrderId = null,
-    [MaxLength(100)] string? Supplier = null,
     [MaxLength(1000)] string? Notes = null,
-    // One of the names from her expense groups list.
-    [MaxLength(100)] string? GroupName = null);
+    bool NoReceiptNeeded = false,
+    bool PaidOutsideBank = false,
+    [MaxLength(7)] string? VatPeriod = null,
+    Guid? ExpectedChargeId = null,
+    // Create it even though the same supplier, amount and date already exist.
+    bool Force = false);
 
-/// <summary>Body of PUT /expenses/{id}. ApplyToSeries also changes the series template and its later occurrences.</summary>
-public record UpdateExpenseDto(
-    DateOnly Date,
-    ExpenseCategory Category,
-    [Required, MaxLength(300)] string Description,
-    [Range(0.01, 100_000_000)] decimal Amount,
-    bool ApplyToSeries,
-    [MaxLength(100)] string? TypeName = null,
-    Guid? OrderId = null,
-    [MaxLength(100)] string? Supplier = null,
-    [MaxLength(1000)] string? Notes = null,
-    [MaxLength(100)] string? GroupName = null);
-
-/// <summary>Body of POST /expenses/suppliers/merge: every supplier in Names becomes Target.</summary>
-public record MergeSuppliersDto(
-    [Required, MaxLength(100)] string Target,
-    [Required] List<string> Names);
-
-/// <summary>What a delete of a recurring expense removes.</summary>
-public enum ExpenseDeleteScope
+public enum ExpenseStatus
 {
-    // Only this occurrence; the series goes on.
-    This,
-
-    // This one and every later one, and the series stops.
-    FromHere,
-
-    // Every later one only, and the series stops; this one and the earlier ones stay.
-    After,
+    Complete,
+    MissingReceipt,
+    AwaitingCharge,
+    MissingBoth,
+    NeedsReview,
 }
+
+public enum IntakeOutcome
+{
+    // A new expense was made.
+    Created,
+    // The receipt or charge was added to an expense that was already there.
+    Attached,
+    // This exact receipt (or the same payment) is already in the books; nothing was added.
+    Duplicate,
+    // The receipt is saved, but its amount could not be read: it waits in the inbox for details.
+    NeedsDetails,
+}
+
+public record ExpenseDocumentResponse(Guid Id, string FileName, string ContentType, decimal Amount, string? DocumentNumber);
+
+public record ExpenseChargeResponse(Guid LineId, DateOnly Date, decimal Amount, decimal LinkedAmount, string Description, StatementSource Source);
 
 public record ExpenseResponse(
     Guid Id,
     DateOnly Date,
-    ExpenseCategory Category,
-    string Description,
     decimal Amount,
-    bool HasReceipt,
-    Guid? SeriesId,
-    int? RepeatEveryMonths,
-    string? TypeName,
+    decimal? VatAmount,
+    string Description,
+    string? Notes,
+    Guid? SupplierId,
+    string? SupplierName,
+    bool SupplierIsProvisional,
+    Guid? CategoryId,
+    string? CategoryName,
+    CostBucket? Bucket,
+    bool IsVatPayment,
+    string? VatPeriod,
     Guid? OrderId,
     int? OrderNumber,
-    string? InvoiceFileName,
-    string? Supplier,
-    string? Notes,
-    string? GroupName);
+    Guid? ExpectedChargeId,
+    bool NoReceiptNeeded,
+    bool PaidOutsideBank,
+    Guid? PossibleDuplicateOfId,
+    ExpenseStatus Status,
+    List<ExpenseDocumentResponse> Documents,
+    List<ExpenseChargeResponse> Charges,
+    DateTime CreatedAt);
 
-/// <summary>One expense that has no invoice, as shown before a bulk delete.</summary>
-public record WithoutReceiptItem(
-    Guid Id,
-    DateOnly Date,
-    string Description,
-    string? Supplier,
-    string? TypeName,
-    decimal Amount,
-    bool IsRecurring,
-    bool LinkedToOrder,
-    bool FromStatement);
+public record IntakeResult(IntakeOutcome Outcome, ExpenseResponse? Expense, Guid? DocumentId, string Message);
 
-public record WithoutReceiptList(List<WithoutReceiptItem> Items, decimal Total);
+public record ExpenseListResponse(List<ExpenseResponse> Items, decimal Total, int Count);
 
-/// <summary>
-/// Body of POST /expenses/without-receipt/delete. ExpectedCount is what she saw in the preview: if the books
-/// changed since, nothing is deleted and she looks again.
-/// </summary>
-public record DeleteWithoutReceiptDto(DateOnly? From, DateOnly? To, bool IncludeRecurring, [Range(1, 100_000)] int ExpectedCount);
+public record LinkDocumentDto([Required] Guid DocumentId, decimal? Amount = null);
+
+public record LinkChargeDto([Required] Guid LineId, decimal? Amount = null);
+
+public record MergeDuplicateDto([Required] Guid KeepId);

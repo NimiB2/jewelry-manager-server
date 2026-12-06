@@ -48,25 +48,24 @@ public class CatalogTools(IBackendApi api)
         });
 
     [McpServerTool(Name = "statement_status", ReadOnly = true)]
-    [Description("State of a month's bank statement check (yyyy-MM): is it closed, how many lines wait. Counts only, no lines.")]
-    public Task<string> StatementStatus(string month, CancellationToken ct = default) =>
+    [Description("What in the books waits for a decision: bank or card charges not explained yet, receipts missing, new suppliers. Counts only.")]
+    public Task<string> StatementStatus(string? month = null, CancellationToken ct = default) =>
         ToolGuard.RunAsync(async () =>
         {
-            ToolSupport.MonthRange(month);
-            var data = await api.GetAsync($"/statements/months/{Uri.EscapeDataString(month.Trim())}", ct);
+            var data = await api.GetAsync("/books/inbox", ct);
+            var items = data.TryGetProperty("items", out var list) && list.ValueKind == JsonValueKind.Array ? list.EnumerateArray().ToList() : [];
+            int Of(string kind) => items.Count(i => ToolSupport.Str(i, "kind") == kind);
 
             var counts = new
             {
-                month = ToolSupport.Str(data, "month"),
-                isClosed = data.TryGetProperty("isClosed", out var closed) && closed.ValueKind == JsonValueKind.True,
-                pendingLines = data.TryGetProperty("pendingCount", out var pending) && pending.TryGetInt32(out var p) ? p : 0,
-                settlementsWithoutCardStatement = Count(data, "settlementsWithoutCardStatement"),
-                expensesNotInStatements = Count(data, "expensesNotInStatements"),
-                canClose = data.TryGetProperty("canClose", out var can) && can.ValueKind == JsonValueKind.True,
+                waiting = items.Count,
+                chargesToExplain = Of("Charge"),
+                receiptsMissing = Of("MissingReceipt"),
+                receiptsToComplete = Of("ReceiptNeedsDetails"),
+                newSuppliers = Of("NewSupplier"),
+                possibleDuplicates = Of("PossibleDuplicate"),
+                recurringMissing = Of("RecurringMissing"),
             };
             return ToolEnvelope.Ok(JsonSerializer.SerializeToNode(counts));
         });
-
-    private static int Count(JsonElement data, string name) =>
-        data.TryGetProperty(name, out var list) && list.ValueKind == JsonValueKind.Array ? list.GetArrayLength() : 0;
 }

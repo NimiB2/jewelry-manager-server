@@ -1,3 +1,6 @@
+using JewelryManager.Api.Common.Exceptions;
+using JewelryManager.Api.Data.Entities;
+using JewelryManager.Api.Features.Documents;
 using JewelryManager.Api.Features.Expenses.Dtos;
 using Microsoft.AspNetCore.Mvc;
 
@@ -5,43 +8,55 @@ namespace JewelryManager.Api.Features.Expenses;
 
 [ApiController]
 [Route("expenses")]
-public class ExpensesController(ExpensesService service) : ControllerBase
+public class ExpensesController(ExpensesService service, ExpenseIntakeService intake) : ControllerBase
 {
-    [HttpGet("suppliers")]
-    public Task<List<string>> GetSuppliers() => service.GetSuppliersAsync();
-
-    [HttpGet("supplier-types")]
-    public Task<Dictionary<string, string>> GetSupplierTypes() => service.GetSupplierTypesAsync();
-
-    [HttpPost("suppliers/merge")]
-    public async Task<IActionResult> MergeSuppliers(MergeSuppliersDto dto)
-    {
-        await service.MergeSuppliersAsync(dto);
-        return NoContent();
-    }
-
-    /// <summary>The expenses that have no invoice, to look over before deleting them.</summary>
-    [HttpGet("without-receipt")]
-    public Task<WithoutReceiptList> GetWithoutReceipt(DateOnly? from, DateOnly? to, bool includeRecurring = false) =>
-        service.GetWithoutReceiptAsync(from, to, includeRecurring);
-
-    [HttpPost("without-receipt/delete")]
-    public async Task<object> DeleteWithoutReceipt(DeleteWithoutReceiptDto dto) => new { deleted = await service.DeleteWithoutReceiptAsync(dto) };
+    [HttpGet]
+    public Task<ExpenseListResponse> List(
+        DateOnly? from, DateOnly? to, ExpenseStatus? status, CostBucket? bucket, Guid? supplierId, Guid? categoryId, string? q) =>
+        service.ListAsync(from, to, status, bucket, supplierId, categoryId, q);
 
     [HttpGet("{id:guid}")]
-    public Task<ExpenseResponse> GetExpense(Guid id) => service.GetExpenseAsync(id);
+    public Task<ExpenseResponse> Get(Guid id) => service.GetAsync(id);
 
+    /// <summary>A typed expense. A likely double of an existing one comes back as Duplicate unless Force is set.</summary>
     [HttpPost]
-    public Task<ExpenseResponse> CreateExpense(CreateExpenseDto dto) => service.CreateExpenseAsync(dto);
+    public Task<IntakeResult> Create(SaveExpenseDto dto) => intake.CreateManualAsync(dto);
 
     [HttpPut("{id:guid}")]
-    public Task<ExpenseResponse> UpdateExpense(Guid id, UpdateExpenseDto dto) => service.UpdateExpenseAsync(id, dto);
+    public Task<ExpenseResponse> Update(Guid id, SaveExpenseDto dto) => service.UpdateAsync(id, dto);
 
-    /// <param name="scope">This (default), FromHere or After; the last two only for a recurring expense.</param>
     [HttpDelete("{id:guid}")]
-    public async Task<IActionResult> DeleteExpense(Guid id, ExpenseDeleteScope scope = ExpenseDeleteScope.This)
+    public async Task<IActionResult> Delete(Guid id)
     {
-        await service.DeleteExpenseAsync(id, scope);
+        await service.DeleteAsync(id);
         return NoContent();
     }
+
+    [HttpPost("{id:guid}/receipt")]
+    [RequestSizeLimit(DocumentFiles.MaxFileBytes + 1024 * 1024)]
+    public async Task<IntakeResult> UploadReceipt(Guid id, IFormFile file)
+    {
+        if (file is null) throw new BadRequestException("No file was sent");
+        await using var stream = file.OpenReadStream();
+        return await intake.AttachUploadAsync(id, file.FileName, file.Length, stream, DocumentSource.App);
+    }
+
+    [HttpPost("{id:guid}/documents")]
+    public Task<ExpenseResponse> LinkDocument(Guid id, LinkDocumentDto dto) => service.LinkDocumentAsync(id, dto.DocumentId, dto.Amount);
+
+    [HttpDelete("{id:guid}/documents/{documentId:guid}")]
+    public Task<ExpenseResponse> UnlinkDocument(Guid id, Guid documentId) => service.UnlinkDocumentAsync(id, documentId);
+
+    [HttpPost("{id:guid}/charges")]
+    public Task<ExpenseResponse> LinkCharge(Guid id, LinkChargeDto dto) => service.LinkChargeAsync(id, dto.LineId, dto.Amount);
+
+    [HttpDelete("{id:guid}/charges/{lineId:guid}")]
+    public Task<ExpenseResponse> UnlinkCharge(Guid id, Guid lineId) => service.UnlinkChargeAsync(id, lineId);
+
+    [HttpPost("{id:guid}/not-duplicate")]
+    public Task<ExpenseResponse> NotDuplicate(Guid id) => service.NotDuplicateAsync(id);
+
+    /// <summary>This expense and KeepId are one payment: this one is folded into the kept one.</summary>
+    [HttpPost("{id:guid}/merge")]
+    public Task<ExpenseResponse> Merge(Guid id, MergeDuplicateDto dto) => service.MergeIntoAsync(id, dto.KeepId);
 }

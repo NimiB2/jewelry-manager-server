@@ -1,0 +1,125 @@
+using System.ComponentModel.DataAnnotations;
+using JewelryManager.Api.Data.Entities;
+using JewelryManager.Api.Features.Expenses.Dtos;
+using JewelryManager.Api.Features.RecurringCharges.Dtos;
+
+namespace JewelryManager.Api.Features.Books.Dtos;
+
+public record BucketTotal(CostBucket Bucket, decimal Total, decimal Vat, int Count, List<CategoryTotal> Categories);
+
+public record CategoryTotal(Guid? CategoryId, string Name, decimal Total, int Count);
+
+/// <summary>Each line of "how much can she draw", so the screen can show how the number was reached.</summary>
+public record DrawBreakdown(
+    decimal Received, decimal Refunded, decimal Paid, decimal VatToSetAside, decimal RecurringStillDue,
+    decimal AlreadyDrawn, decimal SafetyBuffer, decimal SafeToDraw);
+
+public record VatSummary(decimal Rate, decimal OnSales, decimal OnExpenses, decimal Owed, int ExpensesWithUnknownVat);
+
+public record MarketingSummary(decimal? Budget, decimal Spent, decimal? Remaining, decimal? SuggestedBudget);
+
+public record MaterialSummary(decimal Expected, decimal Actual, int OrdersWithoutExpectation);
+
+public record SoldOrder(Guid IncomeId, Guid? OrderId, int? OrderNumber, string Description, DateOnly Date, decimal Amount, decimal Received);
+
+public record MonthResponse(
+    string Month,
+    decimal Sold,
+    int OrdersSold,
+    decimal Received,
+    decimal Refunded,
+    decimal Expenses,
+    List<BucketTotal> Buckets,
+    decimal VatPaymentsThisMonth,
+    decimal Profit,
+    VatSummary Vat,
+    List<OccurrenceResponse> Recurring,
+    decimal Drawn,
+    DrawBreakdown Draw,
+    MarketingSummary Marketing,
+    MaterialSummary Material,
+    List<SoldOrder> SoldOrders,
+    int StoreOrderAlerts,
+    int InboxCount);
+
+public record VatPeriodResponse(
+    string Period, DateOnly From, DateOnly To, decimal Sales, decimal VatOnSales, decimal Purchases, decimal VatOnPurchases,
+    decimal Owed, decimal Paid, decimal Balance, int ExpensesWithUnknownVat, bool IsOpen);
+
+public record SaveDrawDto(DateOnly Date, [Range(0.01, 100_000_000)] decimal Amount, [MaxLength(300)] string? Note = null);
+
+public record DrawResponse(Guid Id, DateOnly Date, decimal Amount, string? Note, bool FromBank);
+
+public record SaveBudgetDto([Range(0, 100_000_000)] decimal Amount);
+
+// ── Inbox ──
+
+public enum InboxKind
+{
+    // A bank or card charge that is not part of any expense yet.
+    Charge,
+    // A receipt whose details could not be read.
+    ReceiptNeedsDetails,
+    // An expense with its charge but without the receipt.
+    MissingReceipt,
+    // An expense with a receipt whose charge did not show up.
+    AwaitingCharge,
+    NewSupplier,
+    PossibleDuplicate,
+    RecurringMissing,
+    MarketingBudget,
+    VatPeriodDue,
+    DeletedOrderWithPayment,
+    OlderCharges,
+}
+
+public record InboxItem(
+    InboxKind Kind,
+    string Key,
+    string Title,
+    string? Detail,
+    decimal? Amount,
+    DateOnly? Date,
+    Guid? LineId,
+    Guid? ExpenseId,
+    Guid? DocumentId,
+    Guid? SupplierId,
+    Guid? ChargeId,
+    Guid? OrderId,
+    string? Period,
+    List<ExpenseResponse>? Candidates);
+
+public record InboxResponse(List<InboxItem> Items, int Count);
+
+/// <summary>Body of POST /books/charges/{id}/expense: what a charge is, as she told the inbox.</summary>
+public record ChargeAsExpenseDto(
+    Guid? SupplierId,
+    [MaxLength(100)] string? SupplierName,
+    Guid? CategoryId,
+    [MaxLength(300)] string? Description,
+    bool NoReceiptNeeded = false,
+    // From now on, charges of this payee need no receipt (bank fees, tax advances).
+    bool SupplierNeedsNoReceipt = false,
+    Guid? OrderId = null);
+
+public record IgnoreChargeDto(bool AlwaysForThisPayee = false);
+
+public record IgnoreOlderDto(DateOnly Before);
+
+// ── Migration check ──
+
+public record MigrationStatusResponse(
+    bool Ran,
+    DateTime? RanAt,
+    string? Summary,
+    int LegacyExpenses,
+    int LegacyExpensesWithFile,
+    int DocumentsFromLegacy,
+    int ExpensesFromLegacy,
+    int DocumentsTotal,
+    int DocumentsWithoutHash,
+    int DocumentsNotRead,
+    int FilesOnDisk,
+    int FilesMissing,
+    int FilesNotInBooks,
+    List<string> MissingFiles);

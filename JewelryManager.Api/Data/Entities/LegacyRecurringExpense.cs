@@ -1,10 +1,10 @@
 namespace JewelryManager.Api.Data.Entities;
 
 /// <summary>
-/// The template of a recurring expense. Occurrences are created lazily: every row whose
-/// <see cref="NextDate"/> has arrived is generated, so a deleted occurrence is never regenerated.
+/// The first recurring-expense model (table "RecurringExpenses"), kept read-only after the finances redesign.
+/// Active series were copied into <see cref="ExpectedCharge"/>.
 /// </summary>
-public class RecurringExpense
+public class LegacyRecurringExpense
 {
     public Guid Id { get; set; }
     public Guid BusinessId { get; set; }

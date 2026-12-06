@@ -89,6 +89,18 @@ builder.Services.AddScoped<ProductsService>();
 builder.Services.AddScoped<OrdersService>();
 builder.Services.AddScoped<JewelryManager.Api.Features.Search.SearchService>();
 builder.Services.AddScoped<ExpensesService>();
+builder.Services.AddScoped<JewelryManager.Api.Features.Expenses.ExpenseIntakeService>();
+builder.Services.AddScoped<JewelryManager.Api.Features.Suppliers.SuppliersService>();
+builder.Services.AddScoped<JewelryManager.Api.Features.Categories.CategoriesService>();
+builder.Services.AddScoped<JewelryManager.Api.Features.Documents.DocumentsService>();
+builder.Services.AddScoped<JewelryManager.Api.Features.RecurringCharges.RecurringChargesService>();
+builder.Services.AddScoped<JewelryManager.Api.Features.Payments.OrderPaymentsService>();
+builder.Services.AddScoped<JewelryManager.Api.Features.Books.BooksService>();
+builder.Services.AddScoped<JewelryManager.Api.Features.Books.InboxService>();
+builder.Services.AddScoped<JewelryManager.Api.Features.Books.AccountantExportService>();
+builder.Services.AddScoped<JewelryManager.Api.Features.Books.LegacyBooksImporter>();
+builder.Services.AddScoped<JewelryManager.Api.Features.Books.BooksMaintenanceService>();
+builder.Services.AddHostedService<JewelryManager.Api.Features.Books.BooksStartupWorker>();
 builder.Services.AddSingleton<IStatementFileParser, StatementFileParser>();
 builder.Services.AddScoped<StatementsService>();
 
@@ -101,7 +113,6 @@ builder.Services.AddScoped<IncomesService>();
 builder.Services.AddScoped<FinancesService>();
 builder.Services.AddScoped<FinanceAnalysisService>();
 builder.Services.AddScoped<TasksService>();
-builder.Services.AddScoped<InvoicesService>();
 builder.Services.AddScoped<InvoiceReadingService>();
 
 // The AI reader is always registered; it reports itself unavailable until InvoiceReader:Provider/Model/ApiKey are set.

@@ -1,42 +1,68 @@
 namespace JewelryManager.Api.Data.Entities;
 
-/// <summary>Money going out. A recurring expense is a row generated from a <see cref="RecurringExpense"/> series.</summary>
+/// <summary>
+/// One payment event: money that left the business once. Its evidence is linked to it: the receipt
+/// (<see cref="ExpenseDocument"/>) and the bank or card charge (<see cref="ExpenseStatementLine"/>), in
+/// whatever order they arrive. Whether it is complete is worked out from those links, never stored.
+/// </summary>
 public class Expense
 {
     public Guid Id { get; set; }
     public Guid BusinessId { get; set; }
 
     public DateOnly Date { get; set; }
-    public ExpenseCategory Category { get; set; }
-    public string Description { get; set; } = "";
+
+    // In shekels, including VAT: what was actually paid (the bank amount once a charge is linked).
     public decimal Amount { get; set; }
 
-    // The expense type picked from her settings list (materials, packaging...). Stored by name, like the preparation stages.
-    public string? TypeName { get; set; }
+    // The VAT inside Amount, from the receipt. Null when not known yet.
+    public decimal? VatAmount { get; set; }
 
-    // The main group picked from her settings list (orders, business, home...). Stored by name too.
-    public string? GroupName { get; set; }
-
-    // Who it was bought from (optional, free text).
-    public string? Supplier { get; set; }
-
-    // A free note on this expense (optional).
+    public string Description { get; set; } = "";
     public string? Notes { get; set; }
 
-    // Optional link to the order this expense was made for.
+    public Guid? SupplierId { get; set; }
+    public Guid? CategoryId { get; set; }
+
+    // The order this was bought for (optional: material bought in bulk serves many orders).
     public Guid? OrderId { get; set; }
 
-    // There is an invoice for this expense: ticked by hand, or implied by an attached file.
-    public bool HasReceipt { get; set; }
+    // The recurring charge this is an occurrence of.
+    public Guid? ExpectedChargeId { get; set; }
 
-    // The attached invoice file. StoredName is the generated name inside private storage; the original name is for display and download.
-    public string? InvoiceStoredName { get; set; }
-    public string? InvoiceFileName { get; set; }
-    public string? InvoiceContentType { get; set; }
+    // For a VAT payment: the first month of the VAT period it settles ("2026-11").
+    public string? VatPeriod { get; set; }
 
-    // Set when the row belongs to a recurring series.
-    public Guid? SeriesId { get; set; }
+    // No receipt will come (e.g. a bank fee), so a missing one is not a problem.
+    public bool NoReceiptNeeded { get; set; }
+
+    // Paid in cash or another way that never shows in the bank, so no charge is awaited.
+    public bool PaidOutsideBank { get; set; }
+
+    // Set when the system suspects this is the same payment as another expense; cleared when she decides.
+    public Guid? PossibleDuplicateOfId { get; set; }
+
+    // The first-model expense this was copied from.
+    public Guid? LegacyExpenseId { get; set; }
 
     public DateTime CreatedAt { get; set; }
     public DateTime UpdatedAt { get; set; }
+}
+
+/// <summary>A receipt linked to an expense, with the part of the expense it covers.</summary>
+public class ExpenseDocument
+{
+    public Guid ExpenseId { get; set; }
+    public Guid DocumentId { get; set; }
+    public Guid BusinessId { get; set; }
+    public decimal Amount { get; set; }
+}
+
+/// <summary>A bank or card charge linked to an expense, with the part of the expense it paid (installments).</summary>
+public class ExpenseStatementLine
+{
+    public Guid ExpenseId { get; set; }
+    public Guid StatementLineId { get; set; }
+    public Guid BusinessId { get; set; }
+    public decimal Amount { get; set; }
 }

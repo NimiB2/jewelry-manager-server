@@ -1,0 +1,108 @@
+using System.Globalization;
+using System.Text.RegularExpressions;
+using JewelryManager.Api.Common.Exceptions;
+
+namespace JewelryManager.Api.Features.Books;
+
+/// <summary>Supplier names are written in many ways ("X Ltd", "X", "x בע״מ"); the key ignores case, spacing, punctuation and company suffixes.</summary>
+public static class SupplierNames
+{
+    private static readonly HashSet<string> CompanySuffixes = ["בע\"מ", "בע״מ", "בע'מ", "בעמ", "ltd", "inc", "llc"];
+
+    public static string Key(string? name)
+    {
+        if (string.IsNullOrWhiteSpace(name)) return "";
+        var words = name.ToLowerInvariant()
+            .Split([' ', '\t'], StringSplitOptions.RemoveEmptyEntries)
+            .Where(w => !CompanySuffixes.Contains(w.Trim('.', ',')));
+        return new string(string.Concat(words).Where(char.IsLetterOrDigit).ToArray());
+    }
+
+    /// <summary>One key inside the other (a bank line often adds a branch or a city to the name).</summary>
+    public static bool Overlap(string a, string b) =>
+        a.Length >= 3 && b.Length >= 3 && (a.Contains(b, StringComparison.Ordinal) || b.Contains(a, StringComparison.Ordinal));
+
+    /// <summary>Digits only: a tax id is written with dashes or spaces on some invoices.</summary>
+    public static string? TaxId(string? text)
+    {
+        var digits = new string((text ?? "").Where(char.IsDigit).ToArray());
+        return digits.Length is >= 8 and <= 10 ? digits : null;
+    }
+}
+
+/// <summary>When a bank or card charge is the same payment as an expense.</summary>
+public static class BankMatching
+{
+    // A charge near the edge of a month may land in the next one.
+    public const int MonthEdgeDays = 3;
+
+    /// <summary>The same calendar month, or a few days apart across the month boundary.</summary>
+    public static bool DatesFit(DateOnly expenseDate, DateOnly chargeDate) =>
+        (expenseDate.Year == chargeDate.Year && expenseDate.Month == chargeDate.Month)
+        || Math.Abs(expenseDate.DayNumber - chargeDate.DayNumber) <= MonthEdgeDays;
+
+    /// <summary>Exact to the agora, or within a percent when a foreign currency or a price change is involved.</summary>
+    public static bool AmountsFit(decimal expected, decimal charged, decimal tolerancePercent = 0)
+    {
+        if (expected <= 0 || charged <= 0) return false;
+        var gap = Math.Abs(expected - charged);
+        return gap < 0.005m || gap <= expected * tolerancePercent / 100m;
+    }
+}
+
+public static class VatMath
+{
+    /// <summary>The VAT inside an amount that includes it, at a rate given as a fraction (0.18).</summary>
+    public static decimal Inside(decimal gross, decimal rate) =>
+        rate <= 0 ? 0 : Math.Round(gross * rate / (1 + rate), 2);
+}
+
+/// <summary>Months are written "yyyy-MM" everywhere in the books.</summary>
+public static partial class Months
+{
+    [GeneratedRegex(@"^\d{4}-(0[1-9]|1[0-2])$")]
+    private static partial Regex Pattern();
+
+    public static (DateOnly From, DateOnly To) Range(string month)
+    {
+        if (!Pattern().IsMatch(month ?? "")) throw new BadRequestException("Month must look like 2026-09");
+        var from = DateOnly.ParseExact(month + "-01", "yyyy-MM-dd", CultureInfo.InvariantCulture);
+        return (from, from.AddMonths(1).AddDays(-1));
+    }
+
+    public static string Of(DateOnly date) => $"{date.Year:0000}-{date.Month:00}";
+
+    /// <summary>The first month of the VAT period a date falls in (periods start in January).</summary>
+    public static string VatPeriodOf(DateOnly date, int reportingMonths)
+    {
+        var size = reportingMonths == 1 ? 1 : 2;
+        var firstMonth = (date.Month - 1) / size * size + 1;
+        return $"{date.Year:0000}-{firstMonth:00}";
+    }
+
+    public static (DateOnly From, DateOnly To) VatPeriodRange(string period, int reportingMonths)
+    {
+        var (from, _) = Range(period);
+        return (from, from.AddMonths(reportingMonths == 1 ? 1 : 2).AddDays(-1));
+    }
+}
+
+/// <summary>Everything that goes into "how much can she take this month", each part on its own line.</summary>
+public record DrawInputs(
+    decimal Received,
+    decimal Refunded,
+    decimal Paid,
+    decimal VatToSetAside,
+    decimal RecurringStillDue,
+    decimal AlreadyDrawn,
+    decimal SafetyBuffer);
+
+public static class SafeToDraw
+{
+    /// <summary>
+    /// Money that came in, less what went out, less this month's VAT (it is not hers), less the recurring
+    /// charges still to come this month, less what she already took and the buffer she keeps. Never below zero.
+    /// </summary>
+    public static decimal Calculate(DrawInputs i) =>
+        Math.Max(0, Math.Round(i.Received - i.Refunded - i.Paid - i.VatToSetAside - i.RecurringStillDue - i.AlreadyDrawn - i.SafetyBuffer, 2));
+}

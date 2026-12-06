@@ -26,7 +26,8 @@ public class AgentSecurityTests
     [InlineData("PUT", "/expenses/" + Id)]
     [InlineData("GET", "/search")]
     [InlineData("POST", "/pricing/calculate")]
-    [InlineData("GET", "/statements/months/2026-11")]
+    [InlineData("GET", "/books/inbox")]
+    [InlineData("GET", "/suppliers")]
     [InlineData("DELETE", "/orders/" + Id)]
     [InlineData("DELETE", "/expenses/" + Id)]
     public void The_agent_may_make_these_calls(string method, string path) =>

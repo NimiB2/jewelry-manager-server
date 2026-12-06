@@ -227,8 +227,10 @@ public class RhythmService(
         var finances = await TryAsync(() => api.GetAsync($"/finances?from={month}-01&to={today:yyyy-MM-dd}", ct));
         var withoutReceipt = finances.ValueKind == JsonValueKind.Object && finances.TryGetProperty("summary", out var s) ? Int(s, "expensesWithoutReceipt") : 0;
 
-        var statement = await TryAsync(() => api.GetAsync($"/statements/months/{month}", ct));
-        var pendingLines = Int(statement, "pendingCount");
+        var inbox = await TryAsync(() => api.GetAsync("/books/inbox", ct));
+        var pendingLines = inbox.ValueKind == JsonValueKind.Object && inbox.TryGetProperty("items", out var waiting) && waiting.ValueKind == JsonValueKind.Array
+            ? waiting.EnumerateArray().Count(i => i.TryGetProperty("kind", out var k) && k.GetString() == "Charge")
+            : 0;
 
         var completed = await TryAsync(() => api.GetAsync($"/orders?status=completed&from={month}-01&to={today:yyyy-MM-dd}", ct));
         var noReceipt = completed.ValueKind == JsonValueKind.Object && completed.TryGetProperty("orders", out var orders) && orders.ValueKind == JsonValueKind.Array

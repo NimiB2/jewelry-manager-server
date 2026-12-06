@@ -2,6 +2,13 @@ using System.Globalization;
 using System.Text;
 using JewelryManager.Api.Data;
 using JewelryManager.Api.Data.Entities;
+using JewelryManager.Api.Features.Books;
+using JewelryManager.Api.Features.Categories;
+using JewelryManager.Api.Features.Documents;
+using JewelryManager.Api.Features.Expenses;
+using JewelryManager.Api.Features.Expenses.Dtos;
+using JewelryManager.Api.Features.Invoices;
+using JewelryManager.Api.Features.Suppliers;
 using Microsoft.EntityFrameworkCore;
 
 namespace JewelryManager.Tools;
@@ -18,8 +25,8 @@ public record ExpenseImportResult(
 
 /// <summary>
 /// Brings reviewed expenses from a CSV (one row per receipt) into the expenses table.
-/// Re-running is safe: a row whose date, supplier and amount already exist is skipped.
-/// Types and suppliers that are not on her lists yet are added to them, like a hand-typed one would be.
+/// Every row goes through the same intake as the app, so re-running is safe (a row already in the books is
+/// skipped) and a new supplier name becomes a provisional supplier to confirm, like a typed one would.
 /// </summary>
 public class ExpenseCsvImporter(AppDbContext db, Guid businessId)
 {
@@ -29,71 +36,80 @@ public class ExpenseCsvImporter(AppDbContext db, Guid businessId)
     public async Task<ExpenseImportResult> ImportAsync(string csvPath, bool dryRun)
     {
         var rows = Read(csvPath, out var failed);
+        var tenant = ProductImporter.TenantFor(businessId);
+        var suppliers = new SuppliersService(db, tenant);
+        var expenses = new ExpensesService(db, tenant, suppliers);
+        var reading = new InvoiceReadingService(db, tenant, new NullInvoiceReader());
+        var documents = new DocumentsService(db, tenant, new LocalInvoiceStorage(Path.GetTempPath()), reading);
+        var intake = new ExpenseIntakeService(db, tenant, expenses, suppliers, documents);
 
-        var types = await db.ExpenseTypes.Where(t => t.BusinessId == businessId).ToListAsync();
-        var suppliers = await db.ExpenseSuppliers.Where(s => s.BusinessId == businessId).ToListAsync();
-        var existing = await db.Expenses.AsNoTracking().Where(e => e.BusinessId == businessId)
-            .Select(e => new { e.Date, e.Supplier, e.Amount }).ToListAsync();
-        var seen = existing.Select(e => Key(e.Date, e.Supplier ?? "", e.Amount)).ToHashSet();
+        await CategoryDefaults.EnsureAsync(db, businessId);
+        if (!dryRun) await db.SaveChangesAsync();
+        var categories = await db.CostCategories.Where(c => c.BusinessId == businessId).ToListAsync();
+        var knownSuppliers = (await db.SupplierAliases.AsNoTracking().Where(a => a.BusinessId == businessId).Select(a => a.Key).ToListAsync()).ToHashSet();
 
         var newTypes = new List<string>();
         var newSuppliers = new List<string>();
         var lines = new List<string>();
         int created = 0, already = 0, noAmount = 0;
         decimal total = 0;
-        var now = DateTime.UtcNow;
 
         foreach (var row in rows)
         {
-            var amount = Math.Round(row.Amount ?? 0, 2);
-            var key = Key(row.Date, row.Supplier, amount);
-            if (!seen.Add(key))
+            if (row.Amount is not > 0)
+            {
+                noAmount++;
+                lines.Add($"SKIP (no amount)  {row.Date:yyyy-MM-dd}  {row.Supplier}  |  {row.Description}");
+                continue;
+            }
+            var amount = Math.Round(row.Amount.Value, 2);
+
+            // Her category, in the bucket its name suggests when it is new.
+            if (row.Type.Length > 0 && !categories.Any(c => string.Equals(c.Name, row.Type, StringComparison.OrdinalIgnoreCase)))
+            {
+                newTypes.Add(row.Type);
+                var category = new CostCategory
+                {
+                    Id = Guid.NewGuid(), BusinessId = businessId, Name = row.Type.Length > 100 ? row.Type[..100] : row.Type,
+                    Bucket = CategoryDefaults.BucketForGroup(null, row.Type), SortOrder = categories.Count,
+                };
+                categories.Add(category);
+                if (!dryRun)
+                {
+                    db.CostCategories.Add(category);
+                    await db.SaveChangesAsync();
+                }
+            }
+
+            if (row.Supplier.Length > 0 && knownSuppliers.Add(SupplierNames.Key(row.Supplier))) newSuppliers.Add(row.Supplier);
+
+            if (dryRun)
+            {
+                created++;
+                total += amount;
+                lines.Add($"WOULD ADD  {row.Date:yyyy-MM-dd}  {amount,10:0.00}  {row.Supplier}  |  {row.Description}");
+                continue;
+            }
+
+            // The same gate as the app: a row already in the books (same supplier, amount and days) is skipped.
+            var result = await intake.CreateManualAsync(new SaveExpenseDto(
+                row.Date, amount, row.Description.Length > 0 ? row.Description : null,
+                SupplierName: row.Supplier.Length > 0 ? row.Supplier : null,
+                CategoryName: row.Type.Length > 0 ? row.Type : null,
+                Notes: BuildNote(row, amount)));
+            db.ChangeTracker.Clear();
+
+            if (result.Outcome == IntakeOutcome.Duplicate)
             {
                 already++;
                 lines.Add($"SKIP (already there)  {row.Date:yyyy-MM-dd}  {row.Supplier}  {amount:0.00}");
                 continue;
             }
-
-            if (row.Type.Length > 0 && !types.Any(t => string.Equals(t.Name, row.Type, StringComparison.OrdinalIgnoreCase))
-                && !newTypes.Contains(row.Type))
-            {
-                newTypes.Add(row.Type);
-                var next = types.Count == 0 ? 0 : types.Max(t => t.SortOrder) + 1;
-                var type = new ExpenseType { Id = Guid.NewGuid(), BusinessId = businessId, Name = row.Type, SortOrder = next };
-                types.Add(type);
-                if (!dryRun) db.ExpenseTypes.Add(type);
-            }
-
-            if (row.Supplier.Length > 0 && !suppliers.Any(s => string.Equals(s.Name, row.Supplier, StringComparison.OrdinalIgnoreCase))
-                && !newSuppliers.Contains(row.Supplier))
-            {
-                newSuppliers.Add(row.Supplier);
-                var order = suppliers.Count == 0 ? 0 : suppliers.Min(s => s.SortOrder) - 1;
-                var supplier = new ExpenseSupplier { Id = Guid.NewGuid(), BusinessId = businessId, Name = row.Supplier, SortOrder = order };
-                suppliers.Add(supplier);
-                if (!dryRun) db.ExpenseSuppliers.Add(supplier);
-            }
-
-            if (row.Amount is null) noAmount++;
-            total += amount;
             created++;
-            lines.Add($"{(dryRun ? "WOULD ADD" : "ADDED")}  {row.Date:yyyy-MM-dd}  {amount,10:0.00}  {row.Supplier}  |  {row.Description}"
-                + (row.Amount is null ? "  [NO AMOUNT]" : ""));
-
-            if (dryRun) continue;
-
-            db.Expenses.Add(new Expense
-            {
-                Id = Guid.NewGuid(), BusinessId = businessId, Date = row.Date, Category = row.Category,
-                Description = row.Description, Amount = amount,
-                TypeName = row.Type.Length > 0 ? row.Type : null,
-                Supplier = row.Supplier.Length > 0 ? row.Supplier : null,
-                Notes = BuildNote(row, amount),
-                HasReceipt = true, CreatedAt = now, UpdatedAt = now,
-            });
+            total += amount;
+            lines.Add($"ADDED  {row.Date:yyyy-MM-dd}  {amount,10:0.00}  {row.Supplier}  |  {row.Description}");
         }
 
-        if (!dryRun) await db.SaveChangesAsync();
         return new ExpenseImportResult(created, already, noAmount, total, newTypes, newSuppliers, lines, failed);
     }
 

@@ -2,20 +2,21 @@ using System.Security.Cryptography;
 using System.Text;
 using JewelryManager.Api.Common.Exceptions;
 using JewelryManager.Api.Data.Entities;
+using JewelryManager.Api.Features.Books;
 using JewelryManager.Api.Features.RiseUp;
 using JewelryManager.Api.Features.RiseUp.Dtos;
 using Microsoft.EntityFrameworkCore;
 
 namespace JewelryManager.Api.Features.Statements;
 
-// RiseUp is a second source of checklist lines, next to uploaded files. The same rules apply: a line is
-// never an expense by itself, and a transaction that was already read is never added twice.
+// RiseUp is a second source of charge lines, next to uploaded files. The same rules apply: a line goes
+// through the intake like any other, and a transaction that was already read is never added twice.
 public partial class StatementsService
 {
     public async Task<RiseUpSyncResponse> ImportRiseUpAsync(string month, List<RiseUpTransaction> transactions)
     {
         var businessId = tenant.GetBusinessId();
-        var (from, to) = MonthRange(month);
+        var (from, to) = Months.Range(month);
         var now = DateTime.UtcNow;
 
         var files = new Dictionary<StatementSource, StatementFile>();
@@ -46,31 +47,14 @@ public partial class StatementsService
         foreach (var (source, file) in files)
             file.TotalOut = transactions.Where(t => SourceOf(t) == source && !t.IsIncome && !t.IsExcluded).Sum(t => t.Amount);
 
-        var known = await KnownFingerprintsAsync(businessId, candidates.Select(l => l.Fingerprint).ToList());
-        var fresh = candidates.Where(l => !known.Contains(l.Fingerprint)).ToList();
-
-        foreach (var day in fresh.Select(l => l.Date).Distinct()) await EnsureMonthOpenAsync(day);
-        db.StatementLines.AddRange(fresh);
-
-        try
-        {
-            await db.SaveChangesAsync();
-        }
-        catch (DbUpdateException)
-        {
-            throw new BadRequestException("הסנכרון לא הסתיים, אפשר לנסות שוב");
-        }
-
-        await LinkSettlementsAsync(businessId);
-        var pendingBefore = fresh.Count(l => l.Status == StatementLineStatus.Pending);
-        var autoMatched = await AutoMatchAsync(businessId, fresh.Where(l => l.Status == StatementLineStatus.Pending).Select(l => l.Id).ToList());
+        var (fresh, waiting, settled) = await AddFreshLinesAsync(businessId, candidates, "הסנכרון לא הסתיים, אפשר לנסות שוב");
 
         return new RiseUpSyncResponse(
             fresh.Count,
             candidates.Count - fresh.Count,
             fresh.Count(l => l.Status == StatementLineStatus.Ignored),
-            pendingBefore - autoMatched,
-            autoMatched);
+            waiting,
+            settled);
     }
 
     private static StatementSource SourceOf(RiseUpTransaction t) =>

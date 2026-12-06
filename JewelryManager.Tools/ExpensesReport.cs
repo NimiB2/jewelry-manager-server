@@ -1,13 +1,13 @@
 using System.Text;
 using JewelryManager.Api.Data;
 using JewelryManager.Api.Data.Entities;
-using JewelryManager.Api.Features.Expenses;
+using JewelryManager.Api.Features.Books;
 using Microsoft.EntityFrameworkCore;
 
 namespace JewelryManager.Tools;
 
 /// <summary>
-/// Read-only look at the expenses: similar supplier names, expenses that look counted twice, and
+/// Read-only look at the first expenses model (before the books): similar supplier names, expenses that look counted twice, and
 /// statement lines that may be the same as an expense she typed. It changes nothing.
 /// </summary>
 public class ExpensesReport(AppDbContext db, Guid businessId)
@@ -17,10 +17,10 @@ public class ExpensesReport(AppDbContext db, Guid businessId)
 
     public async Task<string> BuildAsync()
     {
-        var expenses = await db.Expenses.AsNoTracking().Where(e => e.BusinessId == businessId).OrderBy(e => e.Date).ToListAsync();
+        var expenses = await db.LegacyExpenses.AsNoTracking().Where(e => e.BusinessId == businessId).OrderBy(e => e.Date).ToListAsync();
         var listed = await db.ExpenseSuppliers.AsNoTracking().Where(s => s.BusinessId == businessId).Select(s => s.Name).ToListAsync();
         var lines = await db.StatementLines.AsNoTracking().Where(l => l.BusinessId == businessId).ToListAsync();
-        var series = await db.RecurringExpenses.AsNoTracking().Where(r => r.BusinessId == businessId && r.IsActive).ToListAsync();
+        var series = await db.LegacyRecurringExpenses.AsNoTracking().Where(r => r.BusinessId == businessId && r.IsActive).ToListAsync();
 
         var linked = lines.Where(l => l.ExpenseId != null).Select(l => l.ExpenseId!.Value).ToHashSet();
 
@@ -37,7 +37,7 @@ public class ExpensesReport(AppDbContext db, Guid businessId)
 
     // ── 1. Supplier names that look like the same supplier ─────────────────────
 
-    private static void AddSuppliers(StringBuilder report, List<Expense> expenses, List<string> listed)
+    private static void AddSuppliers(StringBuilder report, List<LegacyExpense> expenses, List<string> listed)
     {
         var uses = expenses.Where(e => !string.IsNullOrWhiteSpace(e.Supplier))
             .GroupBy(e => e.Supplier!)
@@ -60,7 +60,7 @@ public class ExpensesReport(AppDbContext db, Guid businessId)
 
     private static List<List<string>> GroupSimilar(List<string> names)
     {
-        var keys = names.Select(ExpensesService.SupplierKey).ToList();
+        var keys = names.Select(SupplierNames.Key).ToList();
         var parent = Enumerable.Range(0, names.Count).ToArray();
         int Find(int i) => parent[i] == i ? i : parent[i] = Find(parent[i]);
 
@@ -99,9 +99,9 @@ public class ExpensesReport(AppDbContext db, Guid businessId)
 
     // ── 2. Expenses that look counted twice ────────────────────────────────────
 
-    private static void AddDuplicateExpenses(StringBuilder report, List<Expense> expenses, HashSet<Guid> linked)
+    private static void AddDuplicateExpenses(StringBuilder report, List<LegacyExpense> expenses, HashSet<Guid> linked)
     {
-        var pairs = new List<(Expense First, Expense Second)>();
+        var pairs = new List<(LegacyExpense First, LegacyExpense Second)>();
         foreach (var byAmount in expenses.Where(e => e.Amount > 0).GroupBy(e => e.Amount).Where(g => g.Count() > 1))
         {
             var sorted = byAmount.OrderBy(e => e.Date).ToList();
@@ -123,13 +123,13 @@ public class ExpensesReport(AppDbContext db, Guid businessId)
         report.AppendLine();
     }
 
-    private static string Describe(Expense e, HashSet<Guid> linked) =>
+    private static string Describe(LegacyExpense e, HashSet<Guid> linked) =>
         $"{e.Date:yyyy-MM-dd}  {(string.IsNullOrWhiteSpace(e.Supplier) ? "(no supplier)" : e.Supplier)} — {e.Description}"
         + (linked.Contains(e.Id) ? " [bank]" : "") + (e.SeriesId != null ? " [series]" : "") + (e.HasReceipt ? " [receipt]" : "");
 
     // ── 3. Bank lines still waiting, that an expense of hers may already cover ─
 
-    private static void AddPendingLines(StringBuilder report, List<Expense> expenses, List<StatementLine> lines, HashSet<Guid> linked)
+    private static void AddPendingLines(StringBuilder report, List<LegacyExpense> expenses, List<StatementLine> lines, HashSet<Guid> linked)
     {
         var pending = lines.Where(l => l.Status == StatementLineStatus.Pending && l.Amount > 0).ToList();
         var free = expenses.Where(e => !linked.Contains(e.Id)).ToList();

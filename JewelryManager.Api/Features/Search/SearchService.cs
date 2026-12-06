@@ -44,14 +44,19 @@ public class SearchService(AppDbContext db, CurrentUserAccessor tenant)
             .Select(p => new ProductHit(p.Id, p.Name, p.Type, p.Material, p.SitePrice, p.ShopifyName))
             .ToListAsync();
 
+        var matchingSuppliers = db.Suppliers.Where(x => x.BusinessId == businessId && EF.Functions.ILike(x.Name, like, Esc)).Select(x => x.Id);
+        var receipts = db.ExpenseDocuments.Select(l => l.ExpenseId);
         var expenses = await db.Expenses.AsNoTracking()
             .Where(e => e.BusinessId == businessId
                 && (EF.Functions.ILike(e.Description, like, Esc)
-                    || (e.Supplier != null && EF.Functions.ILike(e.Supplier, like, Esc))
+                    || (e.SupplierId != null && matchingSuppliers.Contains(e.SupplierId.Value))
                     || (e.Notes != null && EF.Functions.ILike(e.Notes, like, Esc))))
             .OrderByDescending(e => e.Date)
             .Take(PerKind)
-            .Select(e => new ExpenseHit(e.Id, e.Date, e.Description, e.Supplier, e.Amount, e.HasReceipt || e.InvoiceStoredName != null))
+            .Select(e => new ExpenseHit(
+                e.Id, e.Date, e.Description,
+                db.Suppliers.Where(x => x.Id == e.SupplierId).Select(x => x.Name).FirstOrDefault(),
+                e.Amount, e.NoReceiptNeeded || receipts.Contains(e.Id)))
             .ToListAsync();
 
         return new SearchResponse(text, orders, products, expenses);

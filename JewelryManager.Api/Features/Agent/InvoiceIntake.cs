@@ -3,6 +3,7 @@ using System.Text.Json;
 using JewelryManager.Api.Data.Entities;
 using JewelryManager.Api.Features.Agent.Services;
 using JewelryManager.Api.Features.Agent.WhatsApp;
+using JewelryManager.Api.Features.Expenses;
 using JewelryManager.Api.Features.Invoices;
 using Microsoft.Extensions.Options;
 
@@ -15,7 +16,7 @@ namespace JewelryManager.Api.Features.Agent;
 public class InvoiceIntake(
     IWhatsAppClient whatsapp,
     InvoiceReadingService reading,
-    InvoicesService invoices,
+    ExpenseIntakeService intake,
     PendingActionService pending,
     PendingMediaCache media,
     IOptions<AgentOptions> options,
@@ -51,7 +52,7 @@ public class InvoiceIntake(
             supplier = suggestion.Supplier,
             date = date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
             typeName = suggestion.TypeName,
-            category = "VARIABLE",
+            vatAmount = suggestion.VatAmount,
         });
 
         var action = await pending.CreateAsync(user, "add_expense", args, summary, ct);
@@ -68,8 +69,8 @@ public class InvoiceIntake(
         try
         {
             using var stream = new MemoryStream(held.Value.Content);
-            await invoices.AttachAsync(expenseId, held.Value.FileName, held.Value.Content.Length, stream);
-            return true;
+            var result = await intake.AttachUploadAsync(expenseId, held.Value.FileName, held.Value.Content.Length, stream, DocumentSource.WhatsApp);
+            return result.Outcome == JewelryManager.Api.Features.Expenses.Dtos.IntakeOutcome.Attached;
         }
         catch (Exception ex)
         {

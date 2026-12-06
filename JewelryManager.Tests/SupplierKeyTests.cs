@@ -1,4 +1,4 @@
-using JewelryManager.Api.Features.Expenses;
+using JewelryManager.Api.Features.Books;
 
 namespace JewelryManager.Tests;
 
@@ -10,18 +10,18 @@ public class SupplierKeyTests
     [InlineData("  א.ב  גולד ", "אב גולד")]
     public void SameSupplier_WrittenDifferently_HasTheSameKey(string a, string b)
     {
-        Assert.Equal(ExpensesService.SupplierKey(a), ExpensesService.SupplierKey(b));
+        Assert.Equal(SupplierNames.Key(a), SupplierNames.Key(b));
     }
 
     [Fact]
     public void DifferentSuppliers_KeepDifferentKeys()
     {
-        Assert.NotEqual(ExpensesService.SupplierKey("זהב כהן"), ExpensesService.SupplierKey("זהב לוי"));
+        Assert.NotEqual(SupplierNames.Key("זהב כהן"), SupplierNames.Key("זהב לוי"));
     }
 
     [Fact]
     public void SuffixInsideAWord_IsNotStripped()
     {
-        Assert.Equal("princess", ExpensesService.SupplierKey("Princess"));
+        Assert.Equal("princess", SupplierNames.Key("Princess"));
     }
 }

@@ -1,12 +1,15 @@
 using JewelryManager.Api.Auth;
 using JewelryManager.Api.Common.Exceptions;
 using JewelryManager.Api.Data;
+using JewelryManager.Api.Features.Documents;
 using Microsoft.EntityFrameworkCore;
 
 namespace JewelryManager.Api.Features.Invoices;
 
 /// <summary>What was read off an invoice. Every field is optional: whatever could not be read stays empty.</summary>
-public record InvoiceSuggestion(decimal? Amount, DateOnly? Date, string? Supplier, string? Description, string? TypeName);
+public record InvoiceSuggestion(
+    decimal? Amount, DateOnly? Date, string? Supplier, string? Description, string? TypeName,
+    decimal? VatAmount = null, string? DocumentNumber = null, string? SupplierTaxId = null, string? Currency = null);
 
 public record InvoiceReadResponse(bool Available, InvoiceSuggestion? Suggestion);
 
@@ -40,13 +43,13 @@ public class InvoiceReadingService(AppDbContext db, CurrentUserAccessor tenant, 
     {
         if (!reader.IsAvailable) return new InvoiceReadResponse(false, null);
 
-        if (!InvoicesService.ContentTypes.TryGetValue(Path.GetExtension(fileName), out var contentType))
+        if (!DocumentFiles.ContentTypes.TryGetValue(Path.GetExtension(fileName), out var contentType))
             throw new BadRequestException("אפשר לצרף תמונה (JPG, PNG, WEBP, HEIC) או קובץ PDF");
-        if (length is <= 0 or > InvoicesService.MaxFileBytes)
+        if (length is <= 0 or > DocumentFiles.MaxFileBytes)
             throw new BadRequestException("הקובץ ריק או גדול מ-10MB");
 
         var businessId = tenant.GetBusinessId();
-        var types = await db.ExpenseTypes.AsNoTracking()
+        var types = await db.CostCategories.AsNoTracking()
             .Where(t => t.BusinessId == businessId)
             .OrderBy(t => t.SortOrder)
             .Select(t => t.Name)
@@ -61,9 +64,19 @@ public class InvoiceReadingService(AppDbContext db, CurrentUserAccessor tenant, 
             raw.Date,
             Clean(raw.Supplier, 100),
             Clean(raw.Description, 300),
-            types.FirstOrDefault(t => string.Equals(t, raw.TypeName?.Trim(), StringComparison.OrdinalIgnoreCase)));
+            types.FirstOrDefault(t => string.Equals(t, raw.TypeName?.Trim(), StringComparison.OrdinalIgnoreCase)),
+            raw.VatAmount is >= 0 and < 100_000_000 && (raw.Amount is null || raw.VatAmount <= raw.Amount) ? Math.Round(raw.VatAmount.Value, 2) : null,
+            Clean(raw.DocumentNumber, 60),
+            JewelryManager.Api.Features.Books.SupplierNames.TaxId(raw.SupplierTaxId),
+            CleanCurrency(raw.Currency));
 
         return new InvoiceReadResponse(true, suggestion);
+    }
+
+    private static string? CleanCurrency(string? value)
+    {
+        var code = value?.Trim().ToUpperInvariant();
+        return code is { Length: 3 } && code.All(char.IsLetter) ? code : null;
     }
 
     private static string? Clean(string? value, int max)

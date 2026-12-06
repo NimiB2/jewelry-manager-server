@@ -38,7 +38,9 @@ public class AgentWiringTests
         services.AddScoped<JewelryManager.Api.Features.Products.ProductsService>();
         services.AddScoped<ExpensesService>();
         services.AddScoped<FinancesService>();
-        services.AddScoped<InvoicesService>();
+        services.AddScoped<JewelryManager.Api.Features.Suppliers.SuppliersService>();
+        services.AddScoped<JewelryManager.Api.Features.Documents.DocumentsService>();
+        services.AddScoped<ExpenseIntakeService>();
         services.AddScoped<InvoiceReadingService>();
         services.AddSingleton<IInvoiceReader, NullInvoiceReader>();
         services.AddSingleton<IInvoiceStorage>(new LocalInvoiceStorage(Path.Combine(Path.GetTempPath(), "wiring-test")));

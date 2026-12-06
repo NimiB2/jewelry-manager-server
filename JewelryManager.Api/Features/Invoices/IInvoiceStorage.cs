@@ -13,4 +13,7 @@ public interface IInvoiceStorage
     Task<Stream?> OpenReadAsync(Guid businessId, string storedName);
 
     Task DeleteAsync(Guid businessId, string storedName);
+
+    /// <summary>The stored names of every file the business has, to find files nothing points to.</summary>
+    Task<List<string>> ListAsync(Guid businessId);
 }

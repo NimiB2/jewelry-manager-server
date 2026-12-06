@@ -52,6 +52,15 @@ public class PostgresFixture : IAsyncLifetime
     public Guid BusinessL { get; } = Guid.NewGuid();
     public Guid BusinessM { get; } = Guid.NewGuid();
     public Guid BusinessN { get; } = Guid.NewGuid();
+    public Guid BusinessO { get; } = Guid.NewGuid();
+    public Guid BusinessP { get; } = Guid.NewGuid();
+    public Guid BusinessQ { get; } = Guid.NewGuid();
+    public Guid BusinessR { get; } = Guid.NewGuid();
+    public Guid BusinessS { get; } = Guid.NewGuid();
+    public Guid BusinessT { get; } = Guid.NewGuid();
+    public Guid BusinessU { get; } = Guid.NewGuid();
+    public Guid BusinessV { get; } = Guid.NewGuid();
+    public Guid BusinessW { get; } = Guid.NewGuid();
 
     public async Task InitializeAsync()
     {
@@ -74,7 +83,16 @@ public class PostgresFixture : IAsyncLifetime
             new Business { Id = BusinessK, Name = "K", CreatedAt = now, UpdatedAt = now },
             new Business { Id = BusinessL, Name = "L", CreatedAt = now, UpdatedAt = now },
             new Business { Id = BusinessM, Name = "M", CreatedAt = now, UpdatedAt = now },
-            new Business { Id = BusinessN, Name = "N", CreatedAt = now, UpdatedAt = now });
+            new Business { Id = BusinessN, Name = "N", CreatedAt = now, UpdatedAt = now },
+            new Business { Id = BusinessO, Name = "O", CreatedAt = now, UpdatedAt = now },
+            new Business { Id = BusinessP, Name = "P", CreatedAt = now, UpdatedAt = now },
+            new Business { Id = BusinessQ, Name = "Q", CreatedAt = now, UpdatedAt = now },
+            new Business { Id = BusinessR, Name = "R", CreatedAt = now, UpdatedAt = now },
+            new Business { Id = BusinessS, Name = "S", CreatedAt = now, UpdatedAt = now },
+            new Business { Id = BusinessT, Name = "T", CreatedAt = now, UpdatedAt = now },
+            new Business { Id = BusinessU, Name = "U", CreatedAt = now, UpdatedAt = now },
+            new Business { Id = BusinessV, Name = "V", CreatedAt = now, UpdatedAt = now },
+            new Business { Id = BusinessW, Name = "W", CreatedAt = now, UpdatedAt = now });
         await db.SaveChangesAsync();
     }
 

@@ -19,7 +19,7 @@ public static partial class AgentRouteGuard
         ("PUT", OrderLineProduct()),
         ("DELETE", SingleOrder()),
         ("GET", Finances()),
-        ("GET", ExpensesRead()),
+        ("GET", SuppliersRead()),
         ("GET", SingleExpense()),
         ("POST", ExpensesRoot()),
         ("PUT", SingleExpense()),
@@ -27,7 +27,7 @@ public static partial class AgentRouteGuard
         ("GET", Products()),
         ("GET", Search()),
         ("POST", PricingCalculate()),
-        ("GET", StatementMonth()),
+        ("GET", BooksInbox()),
         ("GET", TasksRead()),
         ("POST", TasksCreate()),
         ("PUT", SingleTask()),
@@ -61,8 +61,8 @@ public static partial class AgentRouteGuard
     [GeneratedRegex("^/finances(/analysis)?$", RegexOptions.IgnoreCase)]
     private static partial Regex Finances();
 
-    [GeneratedRegex("^/expenses/(suppliers|supplier-types|without-receipt)$", RegexOptions.IgnoreCase)]
-    private static partial Regex ExpensesRead();
+    [GeneratedRegex("^/suppliers$", RegexOptions.IgnoreCase)]
+    private static partial Regex SuppliersRead();
 
     [GeneratedRegex("^/expenses/[0-9a-fA-F-]{36}$", RegexOptions.IgnoreCase)]
     private static partial Regex SingleExpense();
@@ -79,8 +79,8 @@ public static partial class AgentRouteGuard
     [GeneratedRegex("^/pricing/calculate$", RegexOptions.IgnoreCase)]
     private static partial Regex PricingCalculate();
 
-    [GeneratedRegex(@"^/statements/months/\d{4}-\d{2}$", RegexOptions.IgnoreCase)]
-    private static partial Regex StatementMonth();
+    [GeneratedRegex("^/books/inbox$", RegexOptions.IgnoreCase)]
+    private static partial Regex BooksInbox();
 
     // Tasks: list, create (also in batch, and the batch undo), change a task. Never delete one.
     [GeneratedRegex("^/tasks(/[0-9a-fA-F-]{36})?$", RegexOptions.IgnoreCase)]

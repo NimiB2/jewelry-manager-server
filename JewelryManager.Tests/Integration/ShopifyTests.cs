@@ -602,8 +602,7 @@ public class ShopifyTests(PostgresFixture pg)
     private async Task OpenFinancesAsync()
     {
         await using var db = pg.NewDb();
-        var tenant = PostgresFixture.TenantFor(Business);
-        await new FinancesService(db, tenant, new ExpensesService(db, tenant, Storage)).GetFinancesAsync(null, null, null, null);
+        await new BooksHarness(db, Business).Finances.GetFinancesAsync(null, null, null, null);
     }
 
     [Fact]

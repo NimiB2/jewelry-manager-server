@@ -27,8 +27,22 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
     public DbSet<ProductCollection> ProductCollections => Set<ProductCollection>();
     public DbSet<ProductAddition> ProductAdditions => Set<ProductAddition>();
 
+    // The first expenses model, read-only since the finances redesign (its tables keep their names).
+    public DbSet<LegacyExpense> LegacyExpenses => Set<LegacyExpense>();
+    public DbSet<LegacyRecurringExpense> LegacyRecurringExpenses => Set<LegacyRecurringExpense>();
+
     public DbSet<Expense> Expenses => Set<Expense>();
-    public DbSet<RecurringExpense> RecurringExpenses => Set<RecurringExpense>();
+    public DbSet<Document> Documents => Set<Document>();
+    public DbSet<ExpenseDocument> ExpenseDocuments => Set<ExpenseDocument>();
+    public DbSet<ExpenseStatementLine> ExpenseStatementLines => Set<ExpenseStatementLine>();
+    public DbSet<Supplier> Suppliers => Set<Supplier>();
+    public DbSet<SupplierAlias> SupplierAliases => Set<SupplierAlias>();
+    public DbSet<CostCategory> CostCategories => Set<CostCategory>();
+    public DbSet<ExpectedCharge> ExpectedCharges => Set<ExpectedCharge>();
+    public DbSet<OwnerDraw> OwnerDraws => Set<OwnerDraw>();
+    public DbSet<OrderPayment> OrderPayments => Set<OrderPayment>();
+    public DbSet<MarketingBudget> MarketingBudgets => Set<MarketingBudget>();
+    public DbSet<DataMigrationRun> DataMigrationRuns => Set<DataMigrationRun>();
     public DbSet<Income> Incomes => Set<Income>();
     public DbSet<TaskItem> Tasks => Set<TaskItem>();
     public DbSet<ExpenseType> ExpenseTypes => Set<ExpenseType>();
@@ -81,6 +95,8 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             e.Property(s => s.LaborHourRate).HasPrecision(18, 4);
             e.Property(s => s.ProfitFloorPercent).HasPrecision(18, 4);
             e.Property(s => s.TestOrderPrefix).HasMaxLength(50).HasDefaultValue("בדיקה");
+            e.Property(s => s.VatReportingMonths).HasDefaultValue(2);
+            e.Property(s => s.SafetyBuffer).HasPrecision(18, 2);
 
             // One settings row per business.
             e.HasIndex(s => s.BusinessId).IsUnique();
@@ -157,6 +173,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             e.Property(i => i.UnitPrice).HasPrecision(18, 2);
             e.Property(i => i.WorkHours).HasPrecision(18, 4);
             e.Property(i => i.ListPrice).HasPrecision(18, 2);
+            e.Property(i => i.ExpectedMaterialCost).HasPrecision(18, 2);
             e.Property(i => i.Note).HasMaxLength(500);
             e.Property(i => i.ExternalProductId).HasMaxLength(40);
             e.HasOne(i => i.Order).WithMany(o => o.Items).HasForeignKey(i => i.OrderId).OnDelete(DeleteBehavior.Cascade);
@@ -221,8 +238,9 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
         });
 
         // ── Finances ──────────────────────────────────────────────────────────
-        b.Entity<RecurringExpense>(e =>
+        b.Entity<LegacyRecurringExpense>(e =>
         {
+            e.ToTable("RecurringExpenses");
             e.HasIndex(r => new { r.BusinessId, r.IsActive });
             e.Property(r => r.Amount).HasPrecision(18, 2);
             e.Property(r => r.Category).HasConversion<string>();
@@ -232,8 +250,9 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             e.HasOne<Business>().WithMany().HasForeignKey(r => r.BusinessId).OnDelete(DeleteBehavior.Cascade);
         });
 
-        b.Entity<Expense>(e =>
+        b.Entity<LegacyExpense>(e =>
         {
+            e.ToTable("Expenses");
             e.HasIndex(x => new { x.BusinessId, x.Date });
             e.HasIndex(x => x.SeriesId);
             e.Property(x => x.Amount).HasPrecision(18, 2);
@@ -252,7 +271,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             e.HasOne<Order>().WithMany().HasForeignKey(x => x.OrderId).OnDelete(DeleteBehavior.SetNull);
 
             // Stopping a series must not erase the expenses it already produced.
-            e.HasOne<RecurringExpense>().WithMany().HasForeignKey(x => x.SeriesId).OnDelete(DeleteBehavior.SetNull);
+            e.HasOne<LegacyRecurringExpense>().WithMany().HasForeignKey(x => x.SeriesId).OnDelete(DeleteBehavior.SetNull);
         });
 
         b.Entity<Income>(e =>
@@ -329,7 +348,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             e.HasOne<Business>().WithMany().HasForeignKey(l => l.BusinessId).OnDelete(DeleteBehavior.Cascade);
 
             // Deleting an expense sends its line back to pending, so the money is never silently lost.
-            e.HasOne<Expense>().WithMany().HasForeignKey(l => l.ExpenseId).OnDelete(DeleteBehavior.SetNull);
+            e.HasOne<LegacyExpense>().WithMany().HasForeignKey(l => l.ExpenseId).OnDelete(DeleteBehavior.SetNull);
             e.HasOne<StatementFile>().WithMany().HasForeignKey(l => l.CoveredByFileId).OnDelete(DeleteBehavior.SetNull);
         });
 
@@ -345,6 +364,155 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             e.HasIndex(m => new { m.BusinessId, m.Month }).IsUnique();
             e.Property(m => m.Month).HasMaxLength(7);
             e.HasOne<Business>().WithMany().HasForeignKey(m => m.BusinessId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        // ── Books (the finances model since the redesign) ─────────────────────
+        b.Entity<Document>(e =>
+        {
+            e.HasIndex(d => new { d.BusinessId, d.FileHash });
+            e.HasIndex(d => new { d.BusinessId, d.SupplierTaxId, d.DocumentNumber });
+            // A first-model expense is copied once at most.
+            e.HasIndex(d => d.LegacyExpenseId).IsUnique().HasFilter("\"LegacyExpenseId\" IS NOT NULL");
+            e.Property(d => d.StoredName).HasMaxLength(100);
+            e.Property(d => d.FileName).HasMaxLength(260);
+            e.Property(d => d.ContentType).HasMaxLength(100);
+            e.Property(d => d.FileHash).HasMaxLength(64);
+            e.Property(d => d.DocumentNumber).HasMaxLength(60);
+            e.Property(d => d.SupplierTaxId).HasMaxLength(20);
+            e.Property(d => d.SupplierName).HasMaxLength(100);
+            e.Property(d => d.Description).HasMaxLength(300);
+            e.Property(d => d.Currency).HasMaxLength(3);
+            e.Property(d => d.Total).HasPrecision(18, 2);
+            e.Property(d => d.VatAmount).HasPrecision(18, 2);
+            e.Property(d => d.Source).HasConversion<string>().HasMaxLength(10);
+            e.Property(d => d.ReadStatus).HasConversion<string>().HasMaxLength(10);
+            e.HasIndex(d => new { d.BusinessId, d.Dismissed });
+            e.HasOne<Business>().WithMany().HasForeignKey(d => d.BusinessId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        b.Entity<CostCategory>(e =>
+        {
+            e.HasIndex(c => new { c.BusinessId, c.Name }).IsUnique();
+            e.Property(c => c.Name).HasMaxLength(100);
+            e.Property(c => c.Bucket).HasConversion<string>().HasMaxLength(20);
+            e.HasOne<Business>().WithMany().HasForeignKey(c => c.BusinessId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        b.Entity<Supplier>(e =>
+        {
+            e.HasIndex(x => new { x.BusinessId, x.Name }).IsUnique();
+            // A tax id names one supplier: two suppliers with it would be the same one twice.
+            e.HasIndex(x => new { x.BusinessId, x.TaxId }).IsUnique().HasFilter("\"TaxId\" IS NOT NULL");
+            e.Property(x => x.Name).HasMaxLength(100);
+            e.Property(x => x.TaxId).HasMaxLength(20);
+            e.HasOne<CostCategory>().WithMany().HasForeignKey(x => x.DefaultCategoryId).OnDelete(DeleteBehavior.SetNull);
+            e.HasOne<Business>().WithMany().HasForeignKey(x => x.BusinessId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        b.Entity<SupplierAlias>(e =>
+        {
+            // One spelling points to one supplier, so a name can never be resolved two ways.
+            e.HasIndex(a => new { a.BusinessId, a.Key }).IsUnique();
+            e.HasIndex(a => a.SupplierId);
+            e.Property(a => a.Text).HasMaxLength(300);
+            e.Property(a => a.Key).HasMaxLength(300);
+            e.Property(a => a.Source).HasConversion<string>().HasMaxLength(10);
+            e.HasOne<Supplier>().WithMany().HasForeignKey(a => a.SupplierId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<Business>().WithMany().HasForeignKey(a => a.BusinessId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        b.Entity<ExpectedCharge>(e =>
+        {
+            e.HasIndex(c => new { c.BusinessId, c.IsActive });
+            e.Property(c => c.Description).HasMaxLength(300);
+            e.Property(c => c.Amount).HasPrecision(18, 2);
+            e.Property(c => c.TolerancePercent).HasPrecision(9, 2);
+            e.HasOne<Supplier>().WithMany().HasForeignKey(c => c.SupplierId).OnDelete(DeleteBehavior.SetNull);
+            e.HasOne<CostCategory>().WithMany().HasForeignKey(c => c.CategoryId).OnDelete(DeleteBehavior.SetNull);
+            e.HasOne<Business>().WithMany().HasForeignKey(c => c.BusinessId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        b.Entity<Expense>(e =>
+        {
+            e.ToTable("ExpenseEntries");
+            e.HasIndex(x => new { x.BusinessId, x.Date });
+            e.HasIndex(x => x.SupplierId);
+            e.HasIndex(x => x.OrderId);
+            e.HasIndex(x => x.ExpectedChargeId);
+            e.HasIndex(x => x.LegacyExpenseId).IsUnique().HasFilter("\"LegacyExpenseId\" IS NOT NULL");
+            e.Property(x => x.Amount).HasPrecision(18, 2);
+            e.Property(x => x.VatAmount).HasPrecision(18, 2);
+            e.Property(x => x.Description).HasMaxLength(300);
+            e.Property(x => x.Notes).HasMaxLength(1000);
+            e.Property(x => x.VatPeriod).HasMaxLength(7);
+            e.HasOne<Supplier>().WithMany().HasForeignKey(x => x.SupplierId).OnDelete(DeleteBehavior.SetNull);
+            e.HasOne<CostCategory>().WithMany().HasForeignKey(x => x.CategoryId).OnDelete(DeleteBehavior.SetNull);
+            e.HasOne<Order>().WithMany().HasForeignKey(x => x.OrderId).OnDelete(DeleteBehavior.SetNull);
+            e.HasOne<ExpectedCharge>().WithMany().HasForeignKey(x => x.ExpectedChargeId).OnDelete(DeleteBehavior.SetNull);
+            e.HasOne<Expense>().WithMany().HasForeignKey(x => x.PossibleDuplicateOfId).OnDelete(DeleteBehavior.SetNull);
+            e.HasOne<Business>().WithMany().HasForeignKey(x => x.BusinessId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        // Links are rows of their own, so the database keeps them consistent: removing an expense removes
+        // its links, and a receipt or a charge can never be removed while an expense still points to it.
+        b.Entity<ExpenseDocument>(e =>
+        {
+            e.HasKey(x => new { x.ExpenseId, x.DocumentId });
+            e.HasIndex(x => x.DocumentId);
+            e.HasIndex(x => x.BusinessId);
+            e.Property(x => x.Amount).HasPrecision(18, 2);
+            e.HasOne<Expense>().WithMany().HasForeignKey(x => x.ExpenseId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<Document>().WithMany().HasForeignKey(x => x.DocumentId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Business>().WithMany().HasForeignKey(x => x.BusinessId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        b.Entity<ExpenseStatementLine>(e =>
+        {
+            e.HasKey(x => new { x.ExpenseId, x.StatementLineId });
+            e.HasIndex(x => x.StatementLineId);
+            e.HasIndex(x => x.BusinessId);
+            e.Property(x => x.Amount).HasPrecision(18, 2);
+            e.HasOne<Expense>().WithMany().HasForeignKey(x => x.ExpenseId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<StatementLine>().WithMany().HasForeignKey(x => x.StatementLineId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Business>().WithMany().HasForeignKey(x => x.BusinessId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        b.Entity<OwnerDraw>(e =>
+        {
+            e.HasIndex(d => new { d.BusinessId, d.Date });
+            e.HasIndex(d => d.StatementLineId).IsUnique().HasFilter("\"StatementLineId\" IS NOT NULL");
+            e.Property(d => d.Amount).HasPrecision(18, 2);
+            e.Property(d => d.Note).HasMaxLength(300);
+            e.HasOne<StatementLine>().WithMany().HasForeignKey(d => d.StatementLineId).OnDelete(DeleteBehavior.SetNull);
+            e.HasOne<Business>().WithMany().HasForeignKey(d => d.BusinessId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        b.Entity<OrderPayment>(e =>
+        {
+            e.HasIndex(p => new { p.BusinessId, p.Date });
+            e.HasIndex(p => p.OrderId);
+            e.Property(p => p.Amount).HasPrecision(18, 2);
+            e.Property(p => p.OrderLabel).HasMaxLength(200);
+            e.Property(p => p.Note).HasMaxLength(300);
+            e.Property(p => p.Kind).HasConversion<string>().HasMaxLength(10);
+            e.Property(p => p.Method).HasConversion<string>().HasMaxLength(10);
+            e.HasOne<Order>().WithMany().HasForeignKey(p => p.OrderId).OnDelete(DeleteBehavior.SetNull);
+            e.HasOne<Business>().WithMany().HasForeignKey(p => p.BusinessId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        b.Entity<MarketingBudget>(e =>
+        {
+            e.HasIndex(m => new { m.BusinessId, m.Month }).IsUnique();
+            e.Property(m => m.Month).HasMaxLength(7);
+            e.Property(m => m.Amount).HasPrecision(18, 2);
+            e.HasOne<Business>().WithMany().HasForeignKey(m => m.BusinessId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        b.Entity<DataMigrationRun>(e =>
+        {
+            e.HasIndex(r => new { r.BusinessId, r.Name }).IsUnique();
+            e.Property(r => r.Name).HasMaxLength(100);
+            e.HasOne<Business>().WithMany().HasForeignKey(r => r.BusinessId).OnDelete(DeleteBehavior.Cascade);
         });
 
         // ── Tasks ─────────────────────────────────────────────────────────────

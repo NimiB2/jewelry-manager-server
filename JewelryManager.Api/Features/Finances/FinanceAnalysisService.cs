@@ -2,6 +2,7 @@ using JewelryManager.Api.Auth;
 using JewelryManager.Api.Common.Exceptions;
 using JewelryManager.Api.Data;
 using JewelryManager.Api.Data.Entities;
+using JewelryManager.Api.Features.Books;
 using JewelryManager.Api.Features.Finances.Dtos;
 using Microsoft.EntityFrameworkCore;
 
@@ -46,17 +47,19 @@ public class FinanceAnalysisService(AppDbContext db, CurrentUserAccessor tenant)
             .Where(i => i.BusinessId == businessId && i.Date >= earliest && i.Date <= yearEnd)
             .ToListAsync();
 
-        var expenses = await db.Expenses.AsNoTracking()
-            .Where(e => e.BusinessId == businessId && e.Date >= earliest && e.Date <= yearEnd)
-            .ToListAsync();
-
-        // An expense without its own group takes the default group of its category.
-        var typeGroups = await db.ExpenseTypes.AsNoTracking()
-            .Where(t => t.BusinessId == businessId && t.GroupName != null)
-            .ToDictionaryAsync(t => t.Name, t => t.GroupName!);
-        string? GroupOf(Expense e) =>
-            !string.IsNullOrWhiteSpace(e.GroupName) ? e.GroupName
-            : e.TypeName is not null && typeGroups.TryGetValue(e.TypeName, out var g) ? g : null;
+        // The bucket is the group, her category is the category; VAT payments settle VAT and are not a cost.
+        var categories = await db.CostCategories.AsNoTracking().Where(c => c.BusinessId == businessId).ToDictionaryAsync(c => c.Id);
+        var expenses = (await db.Expenses.AsNoTracking()
+                .Where(e => e.BusinessId == businessId && e.Date >= earliest && e.Date <= yearEnd)
+                .ToListAsync())
+            .Select(e =>
+            {
+                var category = e.CategoryId is { } id ? categories.GetValueOrDefault(id) : null;
+                return new Spent(e.Date, e.Amount, category?.Bucket ?? CostBucket.Operations, category?.Name, e.ExpectedChargeId != null, category?.IsVatPayment ?? false);
+            })
+            .Where(e => !e.IsVatPayment)
+            .ToList();
+        static string? GroupOf(Spent e) => AccountantExportService.BucketName(e.Bucket);
 
         decimal Salary(Income i) => (i.WorkHours ?? 0) * (i.LaborHourRate ?? fallbackRate);
 
@@ -88,11 +91,11 @@ public class FinanceAnalysisService(AppDbContext db, CurrentUserAccessor tenant)
             orderIncomes.Count,
             orderIncomes.Count == 0 ? 0 : Math.Round(orderIncomes.Sum(i => i.Amount) / orderIncomes.Count, 2),
             hours > 0 ? Math.Round(orderIncomes.Sum(i => i.Amount) / hours, 2) : null,
-            periodExpenses.Where(e => e.Category == ExpenseCategory.Fixed).Sum(e => e.Amount),
-            periodExpenses.Where(e => e.Category != ExpenseCategory.Fixed).Sum(e => e.Amount),
-            periodExpenses.Where(e => KindOf(GroupOf(e)) == GroupKind.Orders).Sum(e => e.Amount),
-            periodExpenses.Where(e => KindOf(GroupOf(e)) == GroupKind.Home).Sum(e => e.Amount),
-            periodExpenses.Where(e => KindOf(GroupOf(e)) == GroupKind.Business).Sum(e => e.Amount));
+            periodExpenses.Where(e => e.IsFixed).Sum(e => e.Amount),
+            periodExpenses.Where(e => !e.IsFixed).Sum(e => e.Amount),
+            periodExpenses.Where(e => e.Bucket == CostBucket.OrderCosts).Sum(e => e.Amount),
+            0,
+            periodExpenses.Where(e => e.Bucket != CostBucket.OrderCosts).Sum(e => e.Amount));
 
         var (topProducts, topMaterials) = await TopSellersAsync(businessId, orderIncomes.Select(i => i.OrderId!.Value).ToList());
 
@@ -115,21 +118,9 @@ public class FinanceAnalysisService(AppDbContext db, CurrentUserAccessor tenant)
         return new FinanceAnalysisResponse(
             year, month, months, totals,
             Slices(periodExpenses, previousExpenses, GroupOf, NoGroup),
-            Slices(periodExpenses, previousExpenses, e => e.TypeName, NoCategory),
+            Slices(periodExpenses, previousExpenses, e => e.Category, NoCategory),
             Pairs(periodExpenses, previousExpenses, GroupOf),
             topProducts, topMaterials, previous, trend, orderSalaries);
-    }
-
-    private enum GroupKind { Orders, Home, Business }
-
-    // The orders and home groups are told apart by name, as the expense form does. Everything else
-    // (business, stock, other, no group yet) counts as a cost of the business.
-    private static GroupKind KindOf(string? group)
-    {
-        if (string.IsNullOrWhiteSpace(group)) return GroupKind.Business;
-        if (group.Contains("הזמנות")) return GroupKind.Orders;
-        if (group.Contains("בית")) return GroupKind.Home;
-        return GroupKind.Business;
     }
 
     // The biggest earners first; a year can hold hundreds of orders, so the list is capped.
@@ -162,9 +153,9 @@ public class FinanceAnalysisService(AppDbContext db, CurrentUserAccessor tenant)
         : (new DateOnly(year, 1, 1), new DateOnly(year, 12, 31));
 
     private static List<AnalysisSlice> Slices(
-        List<Expense> current, List<Expense> previous, Func<Expense, string?> key, string emptyName)
+        List<Spent> current, List<Spent> previous, Func<Spent, string?> key, string emptyName)
     {
-        string Name(Expense e) => string.IsNullOrWhiteSpace(key(e)) ? emptyName : key(e)!.Trim();
+        string Name(Spent e) => string.IsNullOrWhiteSpace(key(e)) ? emptyName : key(e)!.Trim();
 
         var total = current.Sum(e => e.Amount);
         var before = previous.GroupBy(Name).ToDictionary(g => g.Key, g => g.Sum(e => e.Amount));
@@ -181,10 +172,10 @@ public class FinanceAnalysisService(AppDbContext db, CurrentUserAccessor tenant)
             .ToList();
     }
 
-    private static List<AnalysisPair> Pairs(List<Expense> current, List<Expense> previous, Func<Expense, string?> groupOf)
+    private static List<AnalysisPair> Pairs(List<Spent> current, List<Spent> previous, Func<Spent, string?> groupOf)
     {
-        string Group(Expense e) => string.IsNullOrWhiteSpace(groupOf(e)) ? NoGroup : groupOf(e)!.Trim();
-        static string Category(Expense e) => string.IsNullOrWhiteSpace(e.TypeName) ? NoCategory : e.TypeName.Trim();
+        string Group(Spent e) => string.IsNullOrWhiteSpace(groupOf(e)) ? NoGroup : groupOf(e)!.Trim();
+        static string Category(Spent e) => string.IsNullOrWhiteSpace(e.Category) ? NoCategory : e.Category.Trim();
 
         var before = previous.GroupBy(e => (Group(e), Category(e))).ToDictionary(g => g.Key, g => g.Sum(e => e.Amount));
 
@@ -214,4 +205,6 @@ public class FinanceAnalysisService(AppDbContext db, CurrentUserAccessor tenant)
             .ToList();
 
     private record Line(string Name, string Material, decimal UnitPrice, int Quantity);
+
+    private record Spent(DateOnly Date, decimal Amount, CostBucket Bucket, string? Category, bool IsFixed, bool IsVatPayment);
 }

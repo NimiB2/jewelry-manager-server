@@ -54,9 +54,7 @@ public class DbSeeder(AppDbContext db, IConfiguration config)
 
     private static readonly decimal[] DiscountPercents = [5, 10, 15];
 
-    private static readonly string[] ExpenseTypeNames = ["קניית חומר", "אריזה", "שיווק"];
 
-    private static readonly string[] ExpenseGroupNames = ["הוצאות הזמנות", "הוצאות עסק", "הוצאות בית", "אחר"];
 
     private static readonly string[] TaskCategoryNames = ["שיווק", "חומרים", "עסק"];
 
@@ -116,15 +114,8 @@ public class DbSeeder(AppDbContext db, IConfiguration config)
                     Id = Guid.NewGuid(), BusinessId = BusinessId, Name = "משלוח", BasePrice = 0, SortOrder = 1,
                 });
 
-            db.ExpenseTypes.AddRange(ExpenseTypeNames.Select((name, i) => new ExpenseType
-            {
-                Id = Guid.NewGuid(), BusinessId = BusinessId, Name = name, SortOrder = i,
-            }));
-
-            db.ExpenseGroups.AddRange(ExpenseGroupNames.Select((name, i) => new ExpenseGroup
-            {
-                Id = Guid.NewGuid(), BusinessId = BusinessId, Name = name, SortOrder = i,
-            }));
+            // Expense categories (each in its bucket); the first expenses model's types and groups are no longer seeded.
+            await JewelryManager.Api.Features.Categories.CategoryDefaults.EnsureAsync(db, BusinessId);
 
             db.TaskCategories.AddRange(TaskCategoryNames.Select((name, i) => new TaskCategory
             {

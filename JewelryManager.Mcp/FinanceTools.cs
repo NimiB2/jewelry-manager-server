@@ -23,7 +23,8 @@ public class FinanceTools(IBackendApi api)
         "topProducts", "topMaterials", "revenue", "quantity");
 
     private static readonly IReadOnlySet<string> ExpenseKeys = ResultShaper.Keys(
-        "count", "total", "items", "id", "date", "description", "supplier", "typeName", "amount", "hasReceipt", "groupName", "notes");
+        "count", "total", "items", "id", "date", "description", "supplier", "supplierName", "typeName", "categoryName", "amount",
+        "vatAmount", "hasReceipt", "status", "notes", "outcome", "expense", "message");
 
     [McpServerTool(Name = "finance_summary", ReadOnly = true)]
     [Description("Income, expenses, net profit and the number of expenses without a receipt, for a month (yyyy-MM) or a date range.")]
@@ -76,9 +77,9 @@ public class FinanceTools(IBackendApi api)
     public Task<string> ListSuppliers(CancellationToken ct = default) =>
         ToolGuard.RunAsync(async () =>
         {
-            var data = await api.GetAsync("/expenses/suppliers", ct);
+            var data = await api.GetAsync("/suppliers", ct);
             var names = data.ValueKind == JsonValueKind.Array
-                ? data.EnumerateArray().Select(n => n.GetString()).Where(n => n is not null).Take(40).ToList()
+                ? data.EnumerateArray().Select(n => ToolSupport.Str(n, "name")).Where(n => n is not null).Take(40).ToList()
                 : [];
             return ToolEnvelope.Ok(JsonSerializer.SerializeToNode(new { suppliers = names }));
         });
@@ -89,7 +90,8 @@ public class FinanceTools(IBackendApi api)
         ToolGuard.RunAsync(async () =>
         {
             var (from, to) = ToolSupport.MonthRange(month);
-            var data = await api.GetAsync("/expenses/without-receipt" + ToolSupport.Query(
+            var data = await api.GetAsync("/finances" + ToolSupport.Query(
+                ("type", "expense"), ("receipt", "missing"),
                 ("from", from is null ? null : ToolSupport.Iso(from.Value)),
                 ("to", to is null ? null : ToolSupport.Iso(to.Value))), ct);
             return ToolEnvelope.Ok(ResultShaper.Shape(data, ExpenseKeys));
@@ -105,53 +107,62 @@ public class FinanceTools(IBackendApi api)
         });
 
     [McpServerTool(Name = "add_expense")]
-    [Description("Add an expense. date defaults to today. category: VARIABLE (default) or FIXED. typeName must be one of the owner's expense types.")]
+    [Description("Add an expense. date defaults to today. supplier is the name of the supplier; typeName must be one of the owner's expense categories. vatAmount is the VAT inside the amount, when known.")]
     public Task<string> AddExpense(string description, decimal amount, string? supplier = null, string? date = null,
-        string? typeName = null, string? notes = null, string? category = null,
+        string? typeName = null, string? notes = null, decimal? vatAmount = null,
         [Description(SummaryHint)] string summary = "", CancellationToken ct = default) =>
         ToolGuard.RunAsync(async () =>
         {
-            var wantedCategory = (category ?? "VARIABLE").Trim().ToUpperInvariant();
-            if (wantedCategory is not ("FIXED" or "VARIABLE")) throw new ArgumentException("category must be FIXED or VARIABLE");
             if (amount <= 0) throw new ArgumentException("amount must be above zero");
 
             var body = new
             {
                 date = date ?? ToolSupport.Iso(ToolSupport.Today()),
-                category = wantedCategory,
-                description,
                 amount,
-                repeatEveryMonths = (int?)null,
-                typeName,
-                supplier,
+                description,
+                vatAmount,
+                supplierName = supplier,
+                categoryName = typeName,
                 notes,
             };
 
-            var created = await api.SendAsync(HttpMethod.Post, "/expenses", body, ct);
-            return ToolEnvelope.Ok(ResultShaper.Shape(created, ExpenseKeys),
-                new UndoCall("DELETE", $"/expenses/{ToolSupport.IdOf(created)}", null));
+            var result = await api.SendAsync(HttpMethod.Post, "/expenses", body, ct);
+            var expense = result.TryGetProperty("expense", out var e) && e.ValueKind == JsonValueKind.Object ? e : default;
+
+            // A likely double is not added; the existing one is shown instead, with nothing to undo.
+            if (ToolSupport.Str(result, "outcome") != "Created" || expense.ValueKind != JsonValueKind.Object)
+                return ToolEnvelope.Ok(ResultShaper.Shape(result, ExpenseKeys));
+            return ToolEnvelope.Ok(ResultShaper.Shape(expense, ExpenseKeys),
+                new UndoCall("DELETE", $"/expenses/{ToolSupport.IdOf(expense)}", null));
         });
 
     [McpServerTool(Name = "update_expense")]
     [Description("Change fields of one expense (by id). Only the fields you give are changed.")]
     public Task<string> UpdateExpense(Guid id, string? description = null, decimal? amount = null, string? supplier = null,
-        string? date = null, string? typeName = null, string? notes = null,
+        string? date = null, string? typeName = null, string? notes = null, decimal? vatAmount = null,
         [Description(SummaryHint)] string summary = "", CancellationToken ct = default) =>
         ToolGuard.RunAsync(async () =>
         {
             var current = await api.GetAsync($"/expenses/{id}", ct);
+            Guid? IdOrNull(string name) => Guid.TryParse(ToolSupport.Str(current, name), out var g) ? g : null;
+            bool Flag(string name) => current.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.True;
 
             var body = new
             {
                 date = date ?? ToolSupport.Str(current, "date"),
-                category = ToolSupport.Str(current, "category"),
-                description = description ?? ToolSupport.Str(current, "description"),
                 amount = amount ?? ToolSupport.Dec(current, "amount"),
-                applyToSeries = false,
-                typeName = typeName ?? ToolSupport.Str(current, "typeName"),
-                supplier = supplier ?? ToolSupport.Str(current, "supplier"),
+                description = description ?? ToolSupport.Str(current, "description"),
+                vatAmount = vatAmount ?? (current.TryGetProperty("vatAmount", out var v) && v.ValueKind == JsonValueKind.Number ? v.GetDecimal() : (decimal?)null),
+                supplierId = supplier is null ? IdOrNull("supplierId") : null,
+                supplierName = supplier,
+                categoryId = typeName is null ? IdOrNull("categoryId") : null,
+                categoryName = typeName,
+                orderId = IdOrNull("orderId"),
                 notes = notes ?? ToolSupport.Str(current, "notes"),
-                groupName = ToolSupport.Str(current, "groupName"),
+                noReceiptNeeded = Flag("noReceiptNeeded"),
+                paidOutsideBank = Flag("paidOutsideBank"),
+                vatPeriod = ToolSupport.Str(current, "vatPeriod"),
+                expectedChargeId = IdOrNull("expectedChargeId"),
             };
 
             var updated = await api.SendAsync(HttpMethod.Put, $"/expenses/{id}", body, ct);

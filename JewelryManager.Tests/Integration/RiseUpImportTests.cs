@@ -12,8 +12,6 @@ public class RiseUpImportTests(PostgresFixture pg)
 {
     private const string Month = "2032-03";
 
-    private static readonly LocalInvoiceStorage Storage = new(Path.Combine(Path.GetTempPath(), "jewelry-manager-tests-invoices"));
-
     private static readonly List<RiseUpTransaction> Rows =
     [
         new("ru-test-1", new DateOnly(2032, 3, 3), 120.5m, false, "Sample Yarn", "creditCard", "Card A", false, null, null),
@@ -24,9 +22,7 @@ public class RiseUpImportTests(PostgresFixture pg)
     private async Task<RiseUpSyncResponse> Import(List<RiseUpTransaction> rows)
     {
         await using var db = pg.NewDb();
-        var tenant = PostgresFixture.TenantFor(pg.BusinessM);
-        var service = new StatementsService(db, tenant, new StatementFileParser(), new ExpensesService(db, tenant, Storage));
-        return await service.ImportRiseUpAsync(Month, rows);
+        return await new BooksHarness(db, pg.BusinessM).Statements.ImportRiseUpAsync(Month, rows);
     }
 
     [Fact]

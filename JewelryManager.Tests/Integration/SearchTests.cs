@@ -50,9 +50,12 @@ public class SearchTests(PostgresFixture pg)
                 new Product { Id = Guid.NewGuid(), BusinessId = mine, Name = "שרשרת", ShopifyName = "Rina Necklace", SitePrice = 500, CreatedAt = now, UpdatedAt = now },
                 new Product { Id = Guid.NewGuid(), BusinessId = other, Name = "טבעת רינה", SitePrice = 1, CreatedAt = now, UpdatedAt = now });
 
+            var mineSupplier = new Supplier { Id = Guid.NewGuid(), BusinessId = mine, Name = "רינה תכשיטים", CreatedAt = now };
+            var otherSupplier = new Supplier { Id = Guid.NewGuid(), BusinessId = other, Name = "רינה תכשיטים", CreatedAt = now };
+            db.Suppliers.AddRange(mineSupplier, otherSupplier);
             db.Expenses.AddRange(
-                new Expense { Id = Guid.NewGuid(), BusinessId = mine, Date = new DateOnly(2026, 3, 1), Description = "חומרים", Supplier = "רינה תכשיטים", Amount = 640, CreatedAt = now, UpdatedAt = now },
-                new Expense { Id = Guid.NewGuid(), BusinessId = other, Date = new DateOnly(2026, 3, 1), Description = "חומרים", Supplier = "רינה תכשיטים", Amount = 1, CreatedAt = now, UpdatedAt = now });
+                new Expense { Id = Guid.NewGuid(), BusinessId = mine, Date = new DateOnly(2026, 3, 1), Description = "חומרים", SupplierId = mineSupplier.Id, Amount = 640, CreatedAt = now, UpdatedAt = now },
+                new Expense { Id = Guid.NewGuid(), BusinessId = other, Date = new DateOnly(2026, 3, 1), Description = "חומרים", SupplierId = otherSupplier.Id, Amount = 1, CreatedAt = now, UpdatedAt = now });
 
             await db.SaveChangesAsync();
         }

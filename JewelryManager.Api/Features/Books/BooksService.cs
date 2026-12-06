@@ -1,0 +1,192 @@
+using JewelryManager.Api.Auth;
+using JewelryManager.Api.Common.Exceptions;
+using JewelryManager.Api.Data;
+using JewelryManager.Api.Data.Entities;
+using JewelryManager.Api.Features.Books.Dtos;
+using JewelryManager.Api.Features.Payments;
+using JewelryManager.Api.Features.RecurringCharges;
+using JewelryManager.Api.Features.RecurringCharges.Dtos;
+using Microsoft.EntityFrameworkCore;
+
+namespace JewelryManager.Api.Features.Books;
+
+/// <summary>
+/// The month as she needs to see it: what was sold and received, where the money went (four buckets),
+/// the VAT that is not hers, and how much she can safely take. Read-only, computed from the records.
+/// </summary>
+public class BooksService(AppDbContext db, CurrentUserAccessor tenant, RecurringChargesService recurring, InboxService inbox)
+{
+    private const string NoCategory = "ללא קטגוריה";
+
+    public async Task<MonthResponse> MonthAsync(string month)
+    {
+        var businessId = tenant.GetBusinessId();
+        var (from, to) = Months.Range(month);
+        var rate = await BooksSettings.VatRateAsync(db, businessId);
+        var settings = await BooksSettings.ScalarsAsync(db, businessId);
+        var today = BooksClock.Today();
+
+        var incomes = await db.Incomes.AsNoTracking().Where(i => i.BusinessId == businessId && i.Date >= from && i.Date <= to).ToListAsync();
+        var payments = await db.OrderPayments.AsNoTracking().Where(p => p.BusinessId == businessId && p.Date >= from && p.Date <= to).ToListAsync();
+        var expenses = await db.Expenses.AsNoTracking().Where(e => e.BusinessId == businessId && e.Date >= from && e.Date <= to).ToListAsync();
+        var categories = await db.CostCategories.AsNoTracking().Where(c => c.BusinessId == businessId).ToDictionaryAsync(c => c.Id);
+
+        bool IsVatPayment(Expense e) => e.CategoryId is { } c && categories.TryGetValue(c, out var cat) && cat.IsVatPayment;
+        CostBucket BucketOf(Expense e) => e.CategoryId is { } c && categories.TryGetValue(c, out var cat) ? cat.Bucket : CostBucket.Operations;
+
+        var costs = expenses.Where(e => !IsVatPayment(e)).ToList();
+        var buckets = Enum.GetValues<CostBucket>().Select(bucket =>
+        {
+            var inBucket = costs.Where(e => BucketOf(e) == bucket).ToList();
+            var byCategory = inBucket
+                .GroupBy(e => e.CategoryId)
+                .Select(g => new CategoryTotal(g.Key, g.Key is { } id && categories.TryGetValue(id, out var cat) ? cat.Name : NoCategory, g.Sum(e => e.Amount), g.Count()))
+                .OrderByDescending(c => c.Total).ToList();
+            return new BucketTotal(bucket, inBucket.Sum(e => e.Amount), inBucket.Sum(e => e.VatAmount ?? 0), inBucket.Count, byCategory);
+        }).ToList();
+
+        var sold = incomes.Sum(i => i.Amount);
+        var received = payments.Where(p => p.Kind != PaymentKind.Refund).Sum(p => p.Amount) + incomes.Where(i => i.OrderId is null).Sum(i => i.Amount);
+        var refunded = payments.Where(p => p.Kind == PaymentKind.Refund).Sum(p => p.Amount);
+        var spent = costs.Sum(e => e.Amount);
+
+        var vatOnSales = VatMath.Inside(sold, rate);
+        var vatOnExpenses = costs.Sum(e => e.VatAmount ?? 0);
+        var vat = new VatSummary(rate, vatOnSales, vatOnExpenses, vatOnSales - vatOnExpenses,
+            costs.Count(e => e.VatAmount is null && BucketOf(e) != CostBucket.Authorities));
+
+        var occurrences = await recurring.MonthAsync(month);
+        var stillDue = to < today ? 0 : occurrences.Where(o => o.State != OccurrenceState.Arrived).Sum(o => o.ExpectedAmount);
+        var drawn = await db.OwnerDraws.AsNoTracking().Where(d => d.BusinessId == businessId && d.Date >= from && d.Date <= to).SumAsync(d => (decimal?)d.Amount) ?? 0;
+
+        var inputs = new DrawInputs(received, refunded, spent, Math.Max(0, vat.Owed), stillDue, drawn, settings.SafetyBuffer);
+        var draw = new DrawBreakdown(received, refunded, spent, inputs.VatToSetAside, stillDue, drawn, settings.SafetyBuffer, SafeToDraw.Calculate(inputs));
+
+        var marketing = await MarketingAsync(businessId, month, buckets.First(b => b.Bucket == CostBucket.Marketing).Total);
+        var orderIds = incomes.Where(i => i.OrderId != null).Select(i => i.OrderId!.Value).ToList();
+        var material = await MaterialAsync(orderIds, buckets.First(b => b.Bucket == CostBucket.OrderCosts));
+
+        var numbers = await db.Orders.AsNoTracking().Where(o => orderIds.Contains(o.Id)).ToDictionaryAsync(o => o.Id, o => o.Number);
+        var receivedByOrder = (await db.OrderPayments.AsNoTracking()
+                .Where(p => p.BusinessId == businessId && p.OrderId != null && orderIds.Contains(p.OrderId.Value)).ToListAsync())
+            .GroupBy(p => p.OrderId!.Value).ToDictionary(g => g.Key, g => OrderPaymentsService.Net(g));
+        var soldOrders = incomes.OrderByDescending(i => i.Date)
+            .Select(i => new SoldOrder(i.Id, i.OrderId, i.OrderId is { } o ? numbers.GetValueOrDefault(o) : null, i.Description, i.Date, i.Amount,
+                i.OrderId is { } id ? receivedByOrder.GetValueOrDefault(id) : i.Amount))
+            .ToList();
+
+        var alerts = await db.Orders.CountAsync(o => o.BusinessId == businessId && !o.IsDeleted && o.StoreAlert != StoreOrderAlert.None);
+
+        return new MonthResponse(
+            month, sold, orderIds.Count, received, refunded, spent, buckets,
+            expenses.Where(IsVatPayment).Sum(e => e.Amount),
+            Math.Round(sold - vatOnSales - (spent - vatOnExpenses), 2),
+            vat, occurrences, drawn, draw, marketing, material, soldOrders, alerts,
+            (await inbox.ListAsync()).Count);
+    }
+
+    /// <summary>The VAT periods of a year: VAT on sales less VAT on purchases, what was paid, and what is left.</summary>
+    public async Task<List<VatPeriodResponse>> VatPeriodsAsync(int year)
+    {
+        if (year is < 2000 or > 2100) throw new BadRequestException("Invalid year");
+        var businessId = tenant.GetBusinessId();
+        var rate = await BooksSettings.VatRateAsync(db, businessId);
+        var (months, _) = await BooksSettings.ScalarsAsync(db, businessId);
+        var size = months == 1 ? 1 : 2;
+        var today = BooksClock.Today();
+
+        var yearFrom = new DateOnly(year, 1, 1);
+        var yearTo = new DateOnly(year, 12, 31);
+        var incomes = await db.Incomes.AsNoTracking().Where(i => i.BusinessId == businessId && i.Date >= yearFrom && i.Date <= yearTo).ToListAsync();
+        var expenses = await db.Expenses.AsNoTracking().Where(e => e.BusinessId == businessId && e.Date >= yearFrom && e.Date <= yearTo.AddMonths(3)).ToListAsync();
+        var vatCategories = (await db.CostCategories.AsNoTracking().Where(c => c.BusinessId == businessId && c.IsVatPayment).Select(c => c.Id).ToListAsync()).ToHashSet();
+        var authorities = (await db.CostCategories.AsNoTracking().Where(c => c.BusinessId == businessId && c.Bucket == CostBucket.Authorities).Select(c => c.Id).ToListAsync()).ToHashSet();
+
+        var periods = new List<VatPeriodResponse>();
+        for (var m = 1; m <= 12; m += size)
+        {
+            var period = $"{year:0000}-{m:00}";
+            var (from, to) = Months.VatPeriodRange(period, months);
+            var sales = incomes.Where(i => i.Date >= from && i.Date <= to).Sum(i => i.Amount);
+            var costs = expenses.Where(e => e.Date >= from && e.Date <= to && !(e.CategoryId is { } c && vatCategories.Contains(c))).ToList();
+            var vatOnSales = VatMath.Inside(sales, rate);
+            var vatOnPurchases = costs.Sum(e => e.VatAmount ?? 0);
+            var owed = vatOnSales - vatOnPurchases;
+            var paid = expenses.Where(e => e.VatPeriod == period).Sum(e => e.Amount);
+            periods.Add(new VatPeriodResponse(period, from, to, sales, vatOnSales, costs.Sum(e => e.Amount), vatOnPurchases,
+                owed, paid, Math.Round(owed - paid, 2),
+                costs.Count(e => e.VatAmount is null && !(e.CategoryId is { } c && authorities.Contains(c))),
+                to >= today));
+        }
+        return periods;
+    }
+
+    // ── Owner draws ───────────────────────────────────────────────────────────
+
+    public async Task<List<DrawResponse>> DrawsAsync(DateOnly from, DateOnly to)
+    {
+        var businessId = tenant.GetBusinessId();
+        return await db.OwnerDraws.AsNoTracking()
+            .Where(d => d.BusinessId == businessId && d.Date >= from && d.Date <= to)
+            .OrderByDescending(d => d.Date)
+            .Select(d => new DrawResponse(d.Id, d.Date, d.Amount, d.Note, d.StatementLineId != null))
+            .ToListAsync();
+    }
+
+    public async Task<DrawResponse> AddDrawAsync(SaveDrawDto dto, Guid? lineId = null)
+    {
+        var draw = new OwnerDraw
+        {
+            Id = Guid.NewGuid(), BusinessId = tenant.GetBusinessId(), Date = dto.Date, Amount = Math.Round(dto.Amount, 2),
+            Note = string.IsNullOrWhiteSpace(dto.Note) ? null : dto.Note.Trim(), StatementLineId = lineId, CreatedAt = DateTime.UtcNow,
+        };
+        db.OwnerDraws.Add(draw);
+        await db.SaveChangesAsync();
+        return new DrawResponse(draw.Id, draw.Date, draw.Amount, draw.Note, lineId != null);
+    }
+
+    public async Task DeleteDrawAsync(Guid id)
+    {
+        var businessId = tenant.GetBusinessId();
+        var draw = await db.OwnerDraws.FirstOrDefaultAsync(d => d.Id == id && d.BusinessId == businessId)
+            ?? throw new NotFoundException("Draw not found");
+
+        // A draw that came from the bank sends its line back to the inbox.
+        if (draw.StatementLineId is { } lineId)
+            await db.StatementLines.Where(l => l.Id == lineId).ExecuteUpdateAsync(s => s.SetProperty(l => l.Status, StatementLineStatus.Pending));
+        db.OwnerDraws.Remove(draw);
+        await db.SaveChangesAsync();
+    }
+
+    // ── Marketing budget ──────────────────────────────────────────────────────
+
+    public async Task SetBudgetAsync(string month, decimal amount)
+    {
+        Months.Range(month);
+        var businessId = tenant.GetBusinessId();
+        var row = await db.MarketingBudgets.FirstOrDefaultAsync(b => b.BusinessId == businessId && b.Month == month);
+        if (row is null) db.MarketingBudgets.Add(new MarketingBudget { Id = Guid.NewGuid(), BusinessId = businessId, Month = month, Amount = Math.Round(amount, 2) });
+        else row.Amount = Math.Round(amount, 2);
+        await db.SaveChangesAsync();
+    }
+
+    private async Task<MarketingSummary> MarketingAsync(Guid businessId, string month, decimal spent)
+    {
+        var budgets = (await db.MarketingBudgets.AsNoTracking().Where(b => b.BusinessId == businessId).ToListAsync())
+            .Where(b => string.CompareOrdinal(b.Month, month) <= 0)
+            .OrderByDescending(b => b.Month).Take(2).ToList();
+        var current = budgets.FirstOrDefault(b => b.Month == month);
+        var previous = budgets.FirstOrDefault(b => b.Month != month);
+        return new MarketingSummary(current?.Amount, spent, current is null ? null : current.Amount - spent, current is null ? previous?.Amount : null);
+    }
+
+    // What the sold orders' material should have cost, next to what was bought for orders (both without VAT).
+    private async Task<MaterialSummary> MaterialAsync(List<Guid> orderIds, BucketTotal orderCosts)
+    {
+        var lines = await db.OrderLineItems.AsNoTracking().Where(l => orderIds.Contains(l.OrderId))
+            .Select(l => new { l.OrderId, l.ExpectedMaterialCost, l.Quantity }).ToListAsync();
+        var expected = lines.Sum(l => (l.ExpectedMaterialCost ?? 0) * l.Quantity);
+        var without = lines.Where(l => l.ExpectedMaterialCost is null).Select(l => l.OrderId).Distinct().Count();
+        return new MaterialSummary(Math.Round(expected, 2), Math.Round(orderCosts.Total - orderCosts.Vat, 2), without);
+    }
+}

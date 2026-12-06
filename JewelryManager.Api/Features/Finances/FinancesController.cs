@@ -11,10 +11,9 @@ public class FinancesController(FinancesService service, FinanceAnalysisService 
     /// <param name="to">Last date, inclusive (yyyy-MM-dd).</param>
     /// <param name="type">all (default), income or expense.</param>
     /// <param name="receipt">all (default), missing or has — expenses only.</param>
-    /// <param name="projected">Also list the coming occurrences of recurring expenses (never counted in the totals).</param>
     [HttpGet]
-    public Task<FinanceListResponse> GetFinances(DateOnly? from, DateOnly? to, string? type, string? receipt, bool projected = false) =>
-        service.GetFinancesAsync(from, to, type, receipt, projected);
+    public Task<FinanceListResponse> GetFinances(DateOnly? from, DateOnly? to, string? type, string? receipt) =>
+        service.GetFinancesAsync(from, to, type, receipt);
 
     /// <param name="year">The year to analyse.</param>
     /// <param name="month">1-12 to look at one month; omit for the whole year.</param>
