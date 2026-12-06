@@ -32,10 +32,10 @@ public sealed class BooksHarness
         Recurring = new RecurringChargesService(db, Tenant, Suppliers, Intake);
         Payments = new OrderPaymentsService(db, Tenant);
         Inbox = new InboxService(db, Tenant, Expenses, Intake, Suppliers, Recurring);
-        Books = new BooksService(db, Tenant, Recurring, Inbox);
+        Finances = new FinancesService(db, Tenant, Expenses);
+        Books = new BooksService(db, Tenant, Recurring, Inbox, Finances);
         Export = new AccountantExportService(db, Tenant, Storage);
         Statements = new StatementsService(db, Tenant, new StatementFileParser(), Intake);
-        Finances = new FinancesService(db, Tenant, Expenses);
         Importer = new LegacyBooksImporter(db, Storage, NullLogger<LegacyBooksImporter>.Instance);
     }
 

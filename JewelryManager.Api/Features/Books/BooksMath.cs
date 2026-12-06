@@ -106,3 +106,19 @@ public static class SafeToDraw
     public static decimal Calculate(DrawInputs i) =>
         Math.Max(0, Math.Round(i.Received - i.Refunded - i.Paid - i.VatToSetAside - i.RecurringStillDue - i.AlreadyDrawn - i.SafetyBuffer, 2));
 }
+
+/// <summary>
+/// Enum values in a query string, written the way the API writes them in JSON (MISSING_RECEIPT). The JSON
+/// converter does not apply to query strings, so these are read here.
+/// </summary>
+public static class EnumText
+{
+    public static T? Parse<T>(string? text) where T : struct, Enum
+    {
+        if (string.IsNullOrWhiteSpace(text)) return null;
+        var plain = text.Replace("_", "").Trim();
+        return Enum.TryParse<T>(plain, ignoreCase: true, out var value) && Enum.IsDefined(value)
+            ? value
+            : throw new BadRequestException($"Unknown value: {text}");
+    }
+}

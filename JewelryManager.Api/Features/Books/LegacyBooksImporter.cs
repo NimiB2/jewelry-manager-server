@@ -183,7 +183,8 @@ public class LegacyBooksImporter(AppDbContext db, IInvoiceStorage storage, ILogg
             {
                 Id = Guid.NewGuid(), BusinessId = businessId, OrderId = o.Id,
                 OrderLabel = string.IsNullOrWhiteSpace(o.Customer) ? $"הזמנה {o.Number}" : $"הזמנה {o.Number} · {o.Customer}",
-                Date = store || o.CompletedDate is null ? o.Date : DateOnly.FromDateTime(o.CompletedDate.Value), Amount = o.FinalAmount, Kind = PaymentKind.Full,
+                // The order date, like the income: a completion date can be the day a batch of old orders was imported.
+                Date = o.Date, Amount = o.FinalAmount, Kind = PaymentKind.Full,
                 Method = store ? PaymentMethod.Store : PaymentMethod.Other, IsAutomatic = true,
                 Note = store ? null : "נרשם אוטומטית: הזמנה שהושלמה לפני מעבר הספרים", CreatedAt = now,
             });

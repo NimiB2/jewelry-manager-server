@@ -1,5 +1,6 @@
 using JewelryManager.Api.Common.Exceptions;
 using JewelryManager.Api.Data.Entities;
+using JewelryManager.Api.Features.Books;
 using JewelryManager.Api.Features.Documents;
 using JewelryManager.Api.Features.Expenses.Dtos;
 using Microsoft.AspNetCore.Mvc;
@@ -12,8 +13,8 @@ public class ExpensesController(ExpensesService service, ExpenseIntakeService in
 {
     [HttpGet]
     public Task<ExpenseListResponse> List(
-        DateOnly? from, DateOnly? to, ExpenseStatus? status, CostBucket? bucket, Guid? supplierId, Guid? categoryId, string? q) =>
-        service.ListAsync(from, to, status, bucket, supplierId, categoryId, q);
+        DateOnly? from, DateOnly? to, string? status, string? bucket, Guid? supplierId, Guid? categoryId, string? q) =>
+        service.ListAsync(from, to, EnumText.Parse<ExpenseStatus>(status), EnumText.Parse<CostBucket>(bucket), supplierId, categoryId, q);
 
     [HttpGet("{id:guid}")]
     public Task<ExpenseResponse> Get(Guid id) => service.GetAsync(id);

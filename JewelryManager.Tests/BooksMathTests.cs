@@ -64,4 +64,20 @@ public class BooksMathTests
     [InlineData(null, null)]
     public void TaxId_KeepsOnlyTheDigitsOfAValidNumber(string? text, string? expected) =>
         Assert.Equal(expected, SupplierNames.TaxId(text));
+
+    [Theory]
+    [InlineData("MISSING_RECEIPT", JewelryManager.Api.Features.Expenses.Dtos.ExpenseStatus.MissingReceipt)]
+    [InlineData("missingReceipt", JewelryManager.Api.Features.Expenses.Dtos.ExpenseStatus.MissingReceipt)]
+    [InlineData("NEEDS_REVIEW", JewelryManager.Api.Features.Expenses.Dtos.ExpenseStatus.NeedsReview)]
+    public void EnumText_ReadsTheApiSpelling(string text, JewelryManager.Api.Features.Expenses.Dtos.ExpenseStatus expected) =>
+        Assert.Equal(expected, EnumText.Parse<JewelryManager.Api.Features.Expenses.Dtos.ExpenseStatus>(text));
+
+    [Fact]
+    public void EnumText_EmptyIsNoFilter_AndNonsenseIsRefused()
+    {
+        Assert.Null(EnumText.Parse<CostBucket>(""));
+        Assert.Equal(CostBucket.OrderCosts, EnumText.Parse<CostBucket>("ORDER_COSTS"));
+        Assert.Throws<JewelryManager.Api.Common.Exceptions.BadRequestException>(() => EnumText.Parse<CostBucket>("99"));
+        Assert.Throws<JewelryManager.Api.Common.Exceptions.BadRequestException>(() => EnumText.Parse<CostBucket>("SHOES"));
+    }
 }

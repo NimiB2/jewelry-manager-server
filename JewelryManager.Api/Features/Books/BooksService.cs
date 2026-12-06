@@ -3,6 +3,7 @@ using JewelryManager.Api.Common.Exceptions;
 using JewelryManager.Api.Data;
 using JewelryManager.Api.Data.Entities;
 using JewelryManager.Api.Features.Books.Dtos;
+using JewelryManager.Api.Features.Finances;
 using JewelryManager.Api.Features.Payments;
 using JewelryManager.Api.Features.RecurringCharges;
 using JewelryManager.Api.Features.RecurringCharges.Dtos;
@@ -14,12 +15,15 @@ namespace JewelryManager.Api.Features.Books;
 /// The month as she needs to see it: what was sold and received, where the money went (four buckets),
 /// the VAT that is not hers, and how much she can safely take. Read-only, computed from the records.
 /// </summary>
-public class BooksService(AppDbContext db, CurrentUserAccessor tenant, RecurringChargesService recurring, InboxService inbox)
+public class BooksService(
+    AppDbContext db, CurrentUserAccessor tenant, RecurringChargesService recurring, InboxService inbox, FinancesService finances)
 {
     private const string NoCategory = "ללא קטגוריה";
 
     public async Task<MonthResponse> MonthAsync(string month)
     {
+        // Orders made before the books existed (or whose income row went missing) get their income first.
+        await finances.EnsureIncomeForCompletedOrdersAsync();
         var businessId = tenant.GetBusinessId();
         var (from, to) = Months.Range(month);
         var rate = await BooksSettings.VatRateAsync(db, businessId);
