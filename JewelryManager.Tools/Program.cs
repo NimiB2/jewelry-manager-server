@@ -12,8 +12,8 @@ using Microsoft.Extensions.Configuration;
 // The connection string comes from JewelryManager.Api/appsettings.Development.json or the
 // ConnectionStrings__Default environment variable. Nothing secret is printed.
 
-if (args.Length < 1 || (args[0] is not ("status" or "relink-orders" or "backfill-order-rates") && args.Length < 2)
-    || args[0] is not ("status" or "import-products" or "import-orders" or "export-products" or "update-products" or "prepare-review" or "make-single-sheet" or "relink-orders" or "reprice-products" or "read-invoices" or "export-settings" or "import-settings" or "backfill-order-rates"))
+if (args.Length < 1 || (args[0] is not ("status" or "relink-orders" or "backfill-order-rates" or "expenses-report") && args.Length < 2)
+    || args[0] is not ("status" or "expenses-report" or "import-products" or "import-orders" or "export-products" or "update-products" or "prepare-review" or "make-single-sheet" or "relink-orders" or "reprice-products" or "read-invoices" or "export-settings" or "import-settings" or "backfill-order-rates"))
 {
     Console.WriteLine("Usage: status   (what is in the database this tool points at)");
     Console.WriteLine("       import-products <file.json> [--dry-run]");
@@ -27,6 +27,7 @@ if (args.Length < 1 || (args[0] is not ("status" or "relink-orders" or "backfill
     Console.WriteLine("       export-settings <file.json>   (saves the settings of this database)");
     Console.WriteLine("       import-settings <file.json> [--dry-run]   (replaces the settings of this database)");
     Console.WriteLine("       backfill-order-rates [--dry-run]   (gives each order the hourly rate of its time: 80 before 2026, 100 until last month, the current rate this month)");
+    Console.WriteLine("       expenses-report   (read only: similar suppliers and expenses that may be counted twice; saved to ../imports/expenses-report.txt)");
     Console.WriteLine("       read-invoices <folder> [--provider gemini|openai|claude] [--model <name>] [--key-env <ENV_VAR>] [--types a,b,c]");
     return 1;
 }
@@ -112,6 +113,16 @@ if (business.Count != 1)
 
 var dryRun = args.Contains("--dry-run");
 Console.WriteLine($"{(dryRun ? "DRY RUN — nothing is saved. " : "")}Business: {business[0].Name}");
+
+if (args[0] == "expenses-report")
+{
+    var text = await new ExpensesReport(db, business[0].Id).BuildAsync();
+    var reportFile = Path.Combine("..", "imports", "expenses-report.txt");
+    Directory.CreateDirectory(Path.GetDirectoryName(reportFile)!);
+    await File.WriteAllTextAsync(reportFile, text);
+    Console.WriteLine($"Saved the report to {Path.GetFullPath(reportFile)}");
+    return 0;
+}
 
 if (args[0] is "export-settings" or "import-settings")
 {
