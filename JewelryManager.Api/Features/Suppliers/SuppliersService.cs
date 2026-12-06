@@ -157,18 +157,39 @@ public class SuppliersService(AppDbContext db, CurrentUserAccessor tenant)
     {
         var all = await ListAsync();
         var keys = all.Select(s => SupplierNames.Key(s.Name)).ToList();
+        var businessId = tenant.GetBusinessId();
+        var different = (await db.SupplierDistinctPairs.AsNoTracking().Where(p => p.BusinessId == businessId).ToListAsync())
+            .Select(p => (p.FirstId, p.SecondId)).ToHashSet();
+        bool Dismissed(Guid a, Guid b) => different.Contains(a.CompareTo(b) < 0 ? (a, b) : (b, a));
         var parent = Enumerable.Range(0, all.Count).ToArray();
         int Find(int i) => parent[i] == i ? i : parent[i] = Find(parent[i]);
 
         for (var i = 0; i < all.Count; i++)
             for (var j = i + 1; j < all.Count; j++)
-                if (LooksSame(keys[i], keys[j]) || (all[i].TaxId is not null && all[i].TaxId == all[j].TaxId))
+                if (!Dismissed(all[i].Id, all[j].Id) && (LooksSame(keys[i], keys[j]) || (all[i].TaxId is not null && all[i].TaxId == all[j].TaxId)))
                     parent[Find(i)] = Find(j);
 
         return Enumerable.Range(0, all.Count).GroupBy(Find)
             .Where(g => g.Count() > 1)
             .Select(g => g.Select(i => all[i]).ToList())
             .ToList();
+    }
+
+    /// <summary>She said these are different suppliers: their names are never suggested together again.</summary>
+    public async Task MarkDifferentAsync(List<Guid> ids)
+    {
+        var businessId = tenant.GetBusinessId();
+        var known = await db.Suppliers.Where(s => s.BusinessId == businessId && ids.Contains(s.Id)).Select(s => s.Id).ToListAsync();
+        var existing = (await db.SupplierDistinctPairs.Where(p => p.BusinessId == businessId).ToListAsync())
+            .Select(p => (p.FirstId, p.SecondId)).ToHashSet();
+        for (var i = 0; i < known.Count; i++)
+            for (var j = i + 1; j < known.Count; j++)
+            {
+                var pair = known[i].CompareTo(known[j]) < 0 ? (known[i], known[j]) : (known[j], known[i]);
+                if (existing.Add(pair))
+                    db.SupplierDistinctPairs.Add(new SupplierDistinctPair { BusinessId = businessId, FirstId = pair.Item1, SecondId = pair.Item2 });
+            }
+        await db.SaveChangesAsync();
     }
 
     // ── Resolving a name to a supplier (used by every way an expense comes in) ──

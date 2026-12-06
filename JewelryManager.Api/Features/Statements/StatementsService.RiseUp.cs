@@ -39,6 +39,8 @@ public partial class StatementsService
                 Reference = string.IsNullOrWhiteSpace(t.AccountNickname) ? null : Truncate(t.AccountNickname, 60),
                 Fingerprint = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes($"riseup|{t.TransactionId}"))),
                 Status = t.IsIncome || t.IsExcluded ? StatementLineStatus.Ignored : StatementLineStatus.Pending,
+                InstallmentNumber = t.TotalInstallments > 1 ? t.InstallmentNumber : null,
+                InstallmentTotal = t.TotalInstallments > 1 ? t.TotalInstallments : null,
                 CreatedAt = now,
             });
         }

@@ -46,7 +46,11 @@ public class ExpenseIntakeService(
 
         db.Expenses.Add(expense);
         await db.SaveChangesAsync();
-        if (!expense.PaidOutsideBank) await TryLinkOpenChargeAsync(expense);
+        if (!expense.PaidOutsideBank)
+        {
+            await TryLinkOpenChargeAsync(expense);
+            await LinkWaitingInstallmentsAsync(expense);
+        }
         return new IntakeResult(IntakeOutcome.Created, await expenses.GetAsync(expense.Id), null, "ההוצאה נשמרה");
     }
 
@@ -132,6 +136,7 @@ public class ExpenseIntakeService(
         await db.SaveChangesAsync();
 
         await TryLinkOpenChargeAsync(expense, foreign ? ForeignTolerancePercent : 0);
+        await LinkWaitingInstallmentsAsync(expense);
         return new IntakeResult(IntakeOutcome.Created, await expenses.GetAsync(expense.Id), document.Id, "נוצרה הוצאה מהקבלה");
     }
 
@@ -189,6 +194,7 @@ public class ExpenseIntakeService(
             }
 
             if (await LinkToWaitingExpenseAsync(line, supplier)) { settled++; continue; }
+            if (supplier is not null && await LinkAsPartOfAnExpenseAsync(line, supplier)) { settled++; continue; }
             if (await CreateFromExpectedChargeAsync(line, supplier, charges)) { settled++; continue; }
 
             if (supplier is { ReceiptExpected: false, IsProvisional: false })
@@ -242,6 +248,57 @@ public class ExpenseIntakeService(
 
         await expenses.LinkChargeAsync(target.Id, line.Id, line.Amount);
         return true;
+    }
+
+    /// <summary>
+    /// A charge that pays only part of an expense: one installment of a purchase ("3 of 12"), or the balance
+    /// after a deposit. Only for a known supplier, and only when exactly one of its expenses fits.
+    /// </summary>
+    private async Task<bool> LinkAsPartOfAnExpenseAsync(StatementLine line, Supplier supplier)
+    {
+        var businessId = tenant.GetBusinessId();
+        var months = line.InstallmentTotal is { } total ? total + 1 : 3;
+        var from = line.Date.AddMonths(-months);
+        var pool = await db.Expenses
+            .Where(e => e.BusinessId == businessId && e.SupplierId == supplier.Id && !e.PaidOutsideBank && e.Date >= from && e.Date <= line.Date.AddDays(BankMatching.MonthEdgeDays))
+            .ToListAsync();
+        if (pool.Count == 0) return false;
+
+        var ids = pool.Select(e => e.Id).ToList();
+        var charged = await db.ExpenseStatementLines.Where(l => ids.Contains(l.ExpenseId))
+            .GroupBy(l => l.ExpenseId).Select(g => new { g.Key, Sum = g.Sum(l => l.Amount) })
+            .ToDictionaryAsync(x => x.Key, x => x.Sum);
+        decimal Remaining(Expense e) => e.Amount - charged.GetValueOrDefault(e.Id);
+
+        var fits = line.InstallmentTotal is { } count
+            // An installment: the purchase is about this many times the charge, and still has room for it.
+            ? pool.Where(e => Remaining(e) >= line.Amount - 0.01m && BankMatching.AmountsFit(e.Amount, line.Amount * count, 2)).ToList()
+            // A balance after a deposit: exactly what is left of an expense that was already paid in part.
+            : pool.Where(e => charged.GetValueOrDefault(e.Id) > 0 && BankMatching.AmountsFit(Remaining(e), line.Amount)).ToList();
+        if (fits.Count != 1) return false;
+
+        await expenses.LinkChargeAsync(fits[0].Id, line.Id, line.Amount);
+        return true;
+    }
+
+    // A receipt for a purchase in installments may come after its first charges: those join it now.
+    private async Task LinkWaitingInstallmentsAsync(Expense expense)
+    {
+        if (expense.SupplierId is not { } supplierId || expense.PaidOutsideBank) return;
+        var businessId = tenant.GetBusinessId();
+        var lines = await db.StatementLines.AsNoTracking()
+            .Where(l => l.BusinessId == businessId && l.Status == StatementLineStatus.Pending && l.InstallmentTotal != null
+                && l.Date >= expense.Date.AddDays(-BankMatching.MonthEdgeDays) && l.Date <= expense.Date.AddMonths(13))
+            .OrderBy(l => l.Date).ToListAsync();
+
+        var linked = 0m;
+        foreach (var line in lines.Where(l => BankMatching.AmountsFit(expense.Amount, l.Amount * l.InstallmentTotal!.Value, 2)))
+        {
+            if ((await suppliers.MatchPayeeAsync(line.Description))?.Id != supplierId) continue;
+            if (linked + line.Amount > expense.Amount + 0.01m) break;
+            await expenses.LinkChargeAsync(expense.Id, line.Id, line.Amount);
+            linked += line.Amount;
+        }
     }
 
     private async Task<bool> CreateFromExpectedChargeAsync(StatementLine line, Supplier? supplier, List<ExpectedCharge> charges)

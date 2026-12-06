@@ -2095,6 +2095,12 @@ namespace JewelryManager.Api.Migrations
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)");
 
+                    b.Property<int?>("InstallmentNumber")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("InstallmentTotal")
+                        .HasColumnType("integer");
+
                     b.Property<string>("Reference")
                         .HasMaxLength(60)
                         .HasColumnType("character varying(60)");
@@ -2234,6 +2240,26 @@ namespace JewelryManager.Api.Migrations
                         .IsUnique();
 
                     b.ToTable("SupplierAliases");
+                });
+
+            modelBuilder.Entity("JewelryManager.Api.Data.Entities.SupplierDistinctPair", b =>
+                {
+                    b.Property<Guid>("BusinessId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("FirstId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("SecondId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("BusinessId", "FirstId", "SecondId");
+
+                    b.HasIndex("FirstId");
+
+                    b.HasIndex("SecondId");
+
+                    b.ToTable("SupplierDistinctPairs");
                 });
 
             modelBuilder.Entity("JewelryManager.Api.Data.Entities.TaskCategory", b =>
@@ -3013,6 +3039,27 @@ namespace JewelryManager.Api.Migrations
                     b.HasOne("JewelryManager.Api.Data.Entities.Supplier", null)
                         .WithMany()
                         .HasForeignKey("SupplierId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("JewelryManager.Api.Data.Entities.SupplierDistinctPair", b =>
+                {
+                    b.HasOne("JewelryManager.Api.Data.Entities.Business", null)
+                        .WithMany()
+                        .HasForeignKey("BusinessId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("JewelryManager.Api.Data.Entities.Supplier", null)
+                        .WithMany()
+                        .HasForeignKey("FirstId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("JewelryManager.Api.Data.Entities.Supplier", null)
+                        .WithMany()
+                        .HasForeignKey("SecondId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });

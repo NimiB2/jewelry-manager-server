@@ -48,7 +48,9 @@ public enum IntakeOutcome
 
 public record ExpenseDocumentResponse(Guid Id, string FileName, string ContentType, decimal Amount, string? DocumentNumber);
 
-public record ExpenseChargeResponse(Guid LineId, DateOnly Date, decimal Amount, decimal LinkedAmount, string Description, StatementSource Source);
+public record ExpenseChargeResponse(
+    Guid LineId, DateOnly Date, decimal Amount, decimal LinkedAmount, string Description, StatementSource Source,
+    int? InstallmentNumber = null, int? InstallmentTotal = null);
 
 public record ExpenseResponse(
     Guid Id,
@@ -72,6 +74,8 @@ public record ExpenseResponse(
     bool PaidOutsideBank,
     Guid? PossibleDuplicateOfId,
     ExpenseStatus Status,
+    // How much of the amount the linked charges paid so far (installments, a deposit).
+    decimal Charged,
     List<ExpenseDocumentResponse> Documents,
     List<ExpenseChargeResponse> Charges,
     DateTime CreatedAt);

@@ -35,6 +35,14 @@ public class SuppliersController(SuppliersService service) : ControllerBase
     [HttpPost("merge")]
     public Task<SupplierResponse> Merge(MergeSuppliersDto dto) => service.MergeAsync(dto);
 
+    /// <summary>These suppliers are different ones: stop suggesting to merge them.</summary>
+    [HttpPost("different")]
+    public async Task<IActionResult> Different(MarkDifferentDto dto)
+    {
+        await service.MarkDifferentAsync(dto.Ids);
+        return NoContent();
+    }
+
     [HttpDelete("{id:guid}")]
     public async Task<IActionResult> Delete(Guid id)
     {

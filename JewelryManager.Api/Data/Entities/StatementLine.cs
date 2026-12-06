@@ -41,6 +41,10 @@ public class StatementLine
 
     public StatementLineStatus Status { get; set; }
 
+    // A purchase paid in installments: this charge is number InstallmentNumber of InstallmentTotal.
+    public int? InstallmentNumber { get; set; }
+    public int? InstallmentTotal { get; set; }
+
     // Set while Matched or Created. One expense belongs to at most one line.
     public Guid? ExpenseId { get; set; }
 

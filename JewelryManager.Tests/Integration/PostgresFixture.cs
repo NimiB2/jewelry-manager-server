@@ -61,6 +61,8 @@ public class PostgresFixture : IAsyncLifetime
     public Guid BusinessU { get; } = Guid.NewGuid();
     public Guid BusinessV { get; } = Guid.NewGuid();
     public Guid BusinessW { get; } = Guid.NewGuid();
+    public Guid BusinessX { get; } = Guid.NewGuid();
+    public Guid BusinessY { get; } = Guid.NewGuid();
 
     public async Task InitializeAsync()
     {
@@ -92,7 +94,9 @@ public class PostgresFixture : IAsyncLifetime
             new Business { Id = BusinessT, Name = "T", CreatedAt = now, UpdatedAt = now },
             new Business { Id = BusinessU, Name = "U", CreatedAt = now, UpdatedAt = now },
             new Business { Id = BusinessV, Name = "V", CreatedAt = now, UpdatedAt = now },
-            new Business { Id = BusinessW, Name = "W", CreatedAt = now, UpdatedAt = now });
+            new Business { Id = BusinessW, Name = "W", CreatedAt = now, UpdatedAt = now },
+            new Business { Id = BusinessX, Name = "X", CreatedAt = now, UpdatedAt = now },
+            new Business { Id = BusinessY, Name = "Y", CreatedAt = now, UpdatedAt = now });
         await db.SaveChangesAsync();
     }
 

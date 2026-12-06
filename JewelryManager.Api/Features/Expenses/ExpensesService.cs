@@ -264,7 +264,7 @@ public class ExpensesService(AppDbContext db, CurrentUserAccessor tenant, Suppli
             .Join(db.Documents.AsNoTracking(), l => l.DocumentId, d => d.Id, (l, d) => new { l.ExpenseId, l.Amount, d.Id, d.FileName, d.ContentType, d.DocumentNumber })
             .ToListAsync();
         var lineLinks = await db.ExpenseStatementLines.AsNoTracking().Where(l => ids.Contains(l.ExpenseId))
-            .Join(db.StatementLines.AsNoTracking(), l => l.StatementLineId, s => s.Id, (l, s) => new { l.ExpenseId, l.Amount, s.Id, s.Date, LineAmount = s.Amount, s.Description, s.Source })
+            .Join(db.StatementLines.AsNoTracking(), l => l.StatementLineId, s => s.Id, (l, s) => new { l.ExpenseId, l.Amount, s.Id, s.Date, LineAmount = s.Amount, s.Description, s.Source, s.InstallmentNumber, s.InstallmentTotal })
             .ToListAsync();
 
         return rows.Select(e =>
@@ -272,7 +272,8 @@ public class ExpensesService(AppDbContext db, CurrentUserAccessor tenant, Suppli
             var docs = docLinks.Where(d => d.ExpenseId == e.Id)
                 .Select(d => new ExpenseDocumentResponse(d.Id, d.FileName, d.ContentType, d.Amount, d.DocumentNumber)).ToList();
             var charges = lineLinks.Where(l => l.ExpenseId == e.Id)
-                .Select(l => new ExpenseChargeResponse(l.Id, l.Date, l.LineAmount, l.Amount, l.Description, l.Source)).ToList();
+                .OrderBy(l => l.Date)
+                .Select(l => new ExpenseChargeResponse(l.Id, l.Date, l.LineAmount, l.Amount, l.Description, l.Source, l.InstallmentNumber, l.InstallmentTotal)).ToList();
             var supplier = e.SupplierId is { } s ? supplierRows.GetValueOrDefault(s) : null;
             var category = e.CategoryId is { } c ? categories.GetValueOrDefault(c) : null;
 
@@ -283,7 +284,7 @@ public class ExpensesService(AppDbContext db, CurrentUserAccessor tenant, Suppli
                 e.OrderId, e.OrderId is { } o ? orders.GetValueOrDefault(o) : null,
                 e.ExpectedChargeId, e.NoReceiptNeeded, e.PaidOutsideBank, e.PossibleDuplicateOfId,
                 StatusOf(e, supplier, docs.Count > 0, charges.Sum(x => x.LinkedAmount)),
-                docs, charges, e.CreatedAt);
+                charges.Sum(x => x.LinkedAmount), docs, charges, e.CreatedAt);
         }).ToList();
     }
 

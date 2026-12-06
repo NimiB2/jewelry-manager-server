@@ -80,4 +80,16 @@ public class BooksMathTests
         Assert.Throws<JewelryManager.Api.Common.Exceptions.BadRequestException>(() => EnumText.Parse<CostBucket>("99"));
         Assert.Throws<JewelryManager.Api.Common.Exceptions.BadRequestException>(() => EnumText.Parse<CostBucket>("SHOES"));
     }
+
+    [Theory]
+    [InlineData("רהיטים בע\"מ תשלום 3 מתוך 12", 3, 12)]
+    [InlineData("ספק תשלום 1/6", 1, 6)]
+    [InlineData("קפה 12/12/2026", null, null)]
+    [InlineData("תשלום 13 מתוך 12", null, null)]
+    public void Installment_IsReadFromTheCardLine(string text, int? number, int? total)
+    {
+        var found = Installment.Of(text);
+        Assert.Equal(number, found?.Number);
+        Assert.Equal(total, found?.Total);
+    }
 }

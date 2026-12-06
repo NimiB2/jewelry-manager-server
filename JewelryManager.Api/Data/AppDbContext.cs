@@ -43,6 +43,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
     public DbSet<OrderPayment> OrderPayments => Set<OrderPayment>();
     public DbSet<MarketingBudget> MarketingBudgets => Set<MarketingBudget>();
     public DbSet<DataMigrationRun> DataMigrationRuns => Set<DataMigrationRun>();
+    public DbSet<SupplierDistinctPair> SupplierDistinctPairs => Set<SupplierDistinctPair>();
     public DbSet<Income> Incomes => Set<Income>();
     public DbSet<TaskItem> Tasks => Set<TaskItem>();
     public DbSet<ExpenseType> ExpenseTypes => Set<ExpenseType>();
@@ -419,6 +420,14 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             e.Property(a => a.Source).HasConversion<string>().HasMaxLength(10);
             e.HasOne<Supplier>().WithMany().HasForeignKey(a => a.SupplierId).OnDelete(DeleteBehavior.Cascade);
             e.HasOne<Business>().WithMany().HasForeignKey(a => a.BusinessId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        b.Entity<SupplierDistinctPair>(e =>
+        {
+            e.HasKey(p => new { p.BusinessId, p.FirstId, p.SecondId });
+            e.HasOne<Supplier>().WithMany().HasForeignKey(p => p.FirstId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<Supplier>().WithMany().HasForeignKey(p => p.SecondId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<Business>().WithMany().HasForeignKey(p => p.BusinessId).OnDelete(DeleteBehavior.Cascade);
         });
 
         b.Entity<ExpectedCharge>(e =>

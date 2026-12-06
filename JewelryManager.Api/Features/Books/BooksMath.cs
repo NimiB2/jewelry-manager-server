@@ -122,3 +122,19 @@ public static class EnumText
             : throw new BadRequestException($"Unknown value: {text}");
     }
 }
+
+/// <summary>"תשלום 3 מתוך 12" in a card line: which installment of how many.</summary>
+public static partial class Installment
+{
+    [GeneratedRegex(@"תשלום\s*(\d{1,2})\s*(?:מתוך|מ-|מ|/)\s*(\d{1,2})")]
+    private static partial Regex Pattern();
+
+    public static (int Number, int Total)? Of(string? description)
+    {
+        var match = Pattern().Match(description ?? "");
+        if (!match.Success) return null;
+        var number = int.Parse(match.Groups[1].Value, CultureInfo.InvariantCulture);
+        var total = int.Parse(match.Groups[2].Value, CultureInfo.InvariantCulture);
+        return total > 1 && number >= 1 && number <= total ? (number, total) : null;
+    }
+}

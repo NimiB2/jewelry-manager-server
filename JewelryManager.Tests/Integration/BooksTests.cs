@@ -129,7 +129,7 @@ public class BooksTests(PostgresFixture pg)
 
     // ── Bank and card charges ─────────────────────────────────────────────────
 
-    private async Task<Guid> AddLineAsync(Guid business, DateOnly date, decimal amount, string payee)
+    private async Task<Guid> AddLineAsync(Guid business, DateOnly date, decimal amount, string payee, int? installment = null, int? installments = null)
     {
         await using var db = pg.NewDb();
         var file = new StatementFile
@@ -141,6 +141,7 @@ public class BooksTests(PostgresFixture pg)
         {
             Id = Guid.NewGuid(), BusinessId = business, FileId = file.Id, Source = StatementSource.Card, Date = date,
             Amount = amount, Description = payee, Fingerprint = Guid.NewGuid().ToString("N"), Status = StatementLineStatus.Pending,
+            InstallmentNumber = installment, InstallmentTotal = installments,
             CreatedAt = DateTime.UtcNow,
         };
         db.StatementFiles.Add(file);
@@ -225,6 +226,7 @@ public class BooksTests(PostgresFixture pg)
         Assert.Equal(180, month.Vat.OnSales);
         Assert.Equal(90, month.Vat.Owed);
         Assert.Equal(400, month.Draw.SafeToDraw);
+        Assert.Equal(90, month.Draw.StaysInBusiness); // the VAT set aside stays in the business
         Assert.Equal(500, month.Profit); // 1000 without VAT, less 500 without VAT
 
         // The VAT payment settles the period before it (November-December), not January's.
@@ -403,6 +405,61 @@ public class BooksTests(PostgresFixture pg)
         Assert.Contains("'=SUM(A1)", text);
         Assert.Contains("18.00", text);
         Assert.NotNull(archive.GetEntry("סיכום.csv"));
+    }
+
+    // ── Installments, deposits and different suppliers ───────────────────────
+
+    [Fact]
+    public async Task APurchaseInInstallments_CollectsEachMonthsCharge_AndTheMonthCountsOnlyWhatLeftTheAccount()
+    {
+        var b = pg.BusinessX;
+        var purchase = await With(b, h => h.Intake.CreateManualAsync(new SaveExpenseDto(D(2032, 1, 10), 1200, "מכונת ליטוש", SupplierName: "ציוד לדוגמה")));
+
+        var first = await AddLineAsync(b, D(2032, 1, 15), 100, "ציוד לדוגמה", 1, 12);
+        var second = await AddLineAsync(b, D(2032, 2, 15), 100, "ציוד לדוגמה", 2, 12);
+        Assert.Equal(2, await With(b, h => h.Intake.ProcessChargesAsync([first, second])));
+
+        var expense = await With(b, h => h.Expenses.GetAsync(purchase.Expense!.Id));
+        Assert.Equal(1200, expense.Amount);
+        Assert.Equal(200, expense.Charged);
+        Assert.Equal(ExpenseStatus.MissingBoth, expense.Status); // no receipt yet, and 10 installments still to come
+        Assert.Equal(2, expense.Charges.Single(c => c.LineId == second).InstallmentNumber);
+
+        // February paid one installment, not the whole machine.
+        Assert.Equal(100, (await With(b, h => h.Books.MonthAsync("2032-02"))).Draw.Paid);
+    }
+
+    [Fact]
+    public async Task AfterADeposit_TheBalanceChargeJoinsTheSameExpense()
+    {
+        var b = pg.BusinessY;
+        var order = await With(b, h => h.Intake.CreateManualAsync(new SaveExpenseDto(D(2032, 3, 1), 1000, "שיבוץ", SupplierName: "משבץ לדוגמה")));
+
+        var deposit = await AddLineAsync(b, D(2032, 3, 2), 300, "משבץ לדוגמה");
+        Assert.Equal(0, await With(b, h => h.Intake.ProcessChargesAsync([deposit])));
+
+        // The inbox offers the expense for the deposit, and she links it.
+        var item = (await With(b, h => h.Inbox.ListAsync())).Items.Single(i => i.LineId == deposit);
+        Assert.Contains(item.Candidates!, c => c.Id == order.Expense!.Id);
+        await With(b, h => h.Inbox.LinkChargeAsync(deposit, order.Expense!.Id));
+
+        var balance = await AddLineAsync(b, D(2032, 4, 10), 700, "משבץ לדוגמה");
+        Assert.Equal(1, await With(b, h => h.Intake.ProcessChargesAsync([balance])));
+        var done = await With(b, h => h.Expenses.GetAsync(order.Expense!.Id));
+        Assert.Equal(1000, done.Charged);
+        Assert.Equal(1000, done.Amount);
+    }
+
+    [Fact]
+    public async Task SuppliersMarkedDifferent_AreNotSuggestedTogetherAgain()
+    {
+        var b = pg.BusinessY;
+        var a = await With(b, h => h.Suppliers.CreateAsync(new SaveSupplierDto("אבני חן כהן", null, null)));
+        var c = await With(b, h => h.Suppliers.CreateAsync(new SaveSupplierDto("אבני חן כהן ובניו", null, null)));
+        Assert.Contains(await With(b, h => h.Suppliers.SimilarAsync()), g => g.Any(s => s.Id == a.Id) && g.Any(s => s.Id == c.Id));
+
+        await With(b, h => h.Suppliers.MarkDifferentAsync([a.Id, c.Id]));
+        Assert.DoesNotContain(await With(b, h => h.Suppliers.SimilarAsync()), g => g.Any(s => s.Id == a.Id) && g.Any(s => s.Id == c.Id));
     }
 
     // ── Isolation ─────────────────────────────────────────────────────────────

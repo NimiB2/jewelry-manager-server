@@ -108,6 +108,7 @@ public partial class StatementsService(
                 Date = p.Date, Amount = p.Amount, Description = p.Description, Reference = p.Reference,
                 Fingerprint = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes($"{basis}|{occurrence}"))),
                 Status = InitialStatus(file.Source, p, keywords), CreatedAt = now,
+                InstallmentNumber = Installment.Of(p.Description)?.Number, InstallmentTotal = Installment.Of(p.Description)?.Total,
             });
         }
 

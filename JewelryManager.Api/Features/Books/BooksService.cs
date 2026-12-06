@@ -63,8 +63,11 @@ public class BooksService(
         var stillDue = to < today ? 0 : occurrences.Where(o => o.State != OccurrenceState.Arrived).Sum(o => o.ExpectedAmount);
         var drawn = await db.OwnerDraws.AsNoTracking().Where(d => d.BusinessId == businessId && d.Date >= from && d.Date <= to).SumAsync(d => (decimal?)d.Amount) ?? 0;
 
-        var inputs = new DrawInputs(received, refunded, spent, Math.Max(0, vat.Owed), stillDue, drawn, settings.SafetyBuffer);
-        var draw = new DrawBreakdown(received, refunded, spent, inputs.VatToSetAside, stillDue, drawn, settings.SafetyBuffer, SafeToDraw.Calculate(inputs));
+        var paidOut = await PaidOutAsync(businessId, from, to, categories);
+        var inputs = new DrawInputs(received, refunded, paidOut, Math.Max(0, vat.Owed), stillDue, drawn, settings.SafetyBuffer);
+        var safe = SafeToDraw.Calculate(inputs);
+        var draw = new DrawBreakdown(received, refunded, paidOut, inputs.VatToSetAside, stillDue, drawn, settings.SafetyBuffer, safe,
+            Math.Max(0, Math.Round(received - refunded - paidOut - drawn - safe, 2)));
 
         var marketing = await MarketingAsync(businessId, month, buckets.First(b => b.Bucket == CostBucket.Marketing).Total);
         var orderIds = incomes.Where(i => i.OrderId != null).Select(i => i.OrderId!.Value).ToList();
@@ -87,6 +90,30 @@ public class BooksService(
             Math.Round(sold - vatOnSales - (spent - vatOnExpenses), 2),
             vat, occurrences, drawn, draw, marketing, material, soldOrders, alerts,
             (await inbox.ListAsync()).Count);
+    }
+
+    /// <summary>
+    /// The money that actually left the account in the month: every charge on a statement line dated in the
+    /// month (so a purchase in 12 installments weighs one installment a month), plus the expenses of the month
+    /// that have no charge (cash, or not charged yet). VAT payments settle the VAT set aside and are left out.
+    /// </summary>
+    private async Task<decimal> PaidOutAsync(Guid businessId, DateOnly from, DateOnly to, Dictionary<Guid, CostCategory> categories)
+    {
+        var vatIds = categories.Values.Where(c => c.IsVatPayment).Select(c => c.Id).ToList();
+        var charged = await db.ExpenseStatementLines.AsNoTracking()
+            .Where(l => l.BusinessId == businessId)
+            .Join(db.StatementLines.AsNoTracking(), l => l.StatementLineId, s => s.Id, (l, s) => new { l.ExpenseId, l.Amount, s.Date })
+            .Where(x => x.Date >= from && x.Date <= to)
+            .Join(db.Expenses.AsNoTracking(), x => x.ExpenseId, e => e.Id, (x, e) => new { x.Amount, e.CategoryId })
+            .ToListAsync();
+        var withCharges = db.ExpenseStatementLines.Select(l => l.ExpenseId);
+        var uncharged = await db.Expenses.AsNoTracking()
+            .Where(e => e.BusinessId == businessId && e.Date >= from && e.Date <= to && !withCharges.Contains(e.Id))
+            .Select(e => new { e.Amount, e.CategoryId })
+            .ToListAsync();
+
+        return charged.Where(x => x.CategoryId is not { } c || !vatIds.Contains(c)).Sum(x => x.Amount)
+            + uncharged.Where(x => x.CategoryId is not { } c || !vatIds.Contains(c)).Sum(x => x.Amount);
     }
 
     /// <summary>The VAT periods of a year: VAT on sales less VAT on purchases, what was paid, and what is left.</summary>

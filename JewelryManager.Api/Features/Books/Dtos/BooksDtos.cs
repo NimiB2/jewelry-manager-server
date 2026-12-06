@@ -12,7 +12,9 @@ public record CategoryTotal(Guid? CategoryId, string Name, decimal Total, int Co
 /// <summary>Each line of "how much can she draw", so the screen can show how the number was reached.</summary>
 public record DrawBreakdown(
     decimal Received, decimal Refunded, decimal Paid, decimal VatToSetAside, decimal RecurringStillDue,
-    decimal AlreadyDrawn, decimal SafetyBuffer, decimal SafeToDraw);
+    decimal AlreadyDrawn, decimal SafetyBuffer, decimal SafeToDraw,
+    // What stays in the business from this month's money after she takes SafeToDraw (VAT, charges to come, buffer).
+    decimal StaysInBusiness);
 
 public record VatSummary(decimal Rate, decimal OnSales, decimal OnExpenses, decimal Owed, int ExpensesWithUnknownVat);
 

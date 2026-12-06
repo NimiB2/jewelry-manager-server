@@ -43,6 +43,7 @@ public class InboxService(
         foreach (var line in recent)
         {
             var candidates = waiting.Where(e => BankMatching.DatesFit(e.Date, line.Date) && BankMatching.AmountsFit(e.Amount, line.Amount, 5)).Take(3).ToList();
+            candidates.AddRange((await PartlyPaidOfPayeeAsync(businessId, line)).Where(e => candidates.All(c => c.Id != e.Id)).Take(3));
             items.Add(new InboxItem(InboxKind.Charge, $"charge:{line.Id}", line.Description, line.Source == StatementSource.Card ? "כרטיס אשראי" : "בנק",
                 line.Amount, line.Date, line.Id, null, null, null, null, null, null,
                 candidates.Count == 0 ? null : await expenses.ToResponsesAsync(candidates)));
@@ -182,6 +183,23 @@ public class InboxService(
         return await db.Expenses.AsNoTracking()
             .Where(e => e.BusinessId == businessId && !e.PaidOutsideBank && e.Date >= since.AddMonths(-1) && !charged.Contains(e.Id))
             .ToListAsync();
+    }
+
+    // Expenses of the same payee that are not fully paid yet: the charge may be an installment or a balance.
+    private async Task<List<Expense>> PartlyPaidOfPayeeAsync(Guid businessId, StatementLine line)
+    {
+        var supplier = await suppliers.MatchPayeeAsync(line.Description);
+        if (supplier is null) return [];
+        var from = line.Date.AddMonths(-13);
+        var pool = await db.Expenses.AsNoTracking()
+            .Where(e => e.BusinessId == businessId && e.SupplierId == supplier.Id && !e.PaidOutsideBank && e.Date >= from && e.Date <= line.Date)
+            .ToListAsync();
+        var ids = pool.Select(e => e.Id).ToList();
+        var charged = await db.ExpenseStatementLines.AsNoTracking().Where(l => ids.Contains(l.ExpenseId))
+            .GroupBy(l => l.ExpenseId).Select(g => new { g.Key, Sum = g.Sum(l => l.Amount) })
+            .ToDictionaryAsync(x => x.Key, x => x.Sum);
+        return pool.Where(e => e.Amount - charged.GetValueOrDefault(e.Id) >= line.Amount - 0.01m && e.Amount > line.Amount + 0.01m)
+            .OrderByDescending(e => e.Date).ToList();
     }
 
     private async Task<List<InboxItem>> VatDueAsync(Guid businessId, DateOnly today)
