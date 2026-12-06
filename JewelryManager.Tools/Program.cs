@@ -13,7 +13,7 @@ using Microsoft.Extensions.Configuration;
 // ConnectionStrings__Default environment variable. Nothing secret is printed.
 
 if (args.Length < 1 || (args[0] is not ("status" or "relink-orders" or "backfill-order-rates" or "expenses-report") && args.Length < 2)
-    || args[0] is not ("status" or "expenses-report" or "import-products" or "import-orders" or "export-products" or "update-products" or "prepare-review" or "make-single-sheet" or "relink-orders" or "reprice-products" or "read-invoices" or "export-settings" or "import-settings" or "backfill-order-rates"))
+    || args[0] is not ("status" or "expenses-report" or "import-products" or "import-orders" or "export-products" or "update-products" or "prepare-review" or "make-single-sheet" or "relink-orders" or "reprice-products" or "read-invoices" or "export-settings" or "import-settings" or "backfill-order-rates" or "import-expenses"))
 {
     Console.WriteLine("Usage: status   (what is in the database this tool points at)");
     Console.WriteLine("       import-products <file.json> [--dry-run]");
@@ -27,6 +27,7 @@ if (args.Length < 1 || (args[0] is not ("status" or "relink-orders" or "backfill
     Console.WriteLine("       export-settings <file.json>   (saves the settings of this database)");
     Console.WriteLine("       import-settings <file.json> [--dry-run]   (replaces the settings of this database)");
     Console.WriteLine("       backfill-order-rates [--dry-run]   (gives each order the hourly rate of its time: 80 before 2026, 100 until last month, the current rate this month)");
+    Console.WriteLine("       import-expenses <expenses.csv> [--dry-run]   (reviewed expenses, one row per receipt; skips rows already there)");
     Console.WriteLine("       expenses-report   (read only: similar suppliers and expenses that may be counted twice; saved to ../imports/expenses-report.txt)");
     Console.WriteLine("       read-invoices <folder> [--provider gemini|openai|claude] [--model <name>] [--key-env <ENV_VAR>] [--types a,b,c]");
     return 1;
@@ -148,6 +149,18 @@ if (args[0] == "import-orders")
     foreach (var skipped in history.Skipped) Console.WriteLine($"SKIPPED  {skipped.Name} — {skipped.Reason}");
     foreach (var line in history.Failed) Console.WriteLine($"FAILED  {line}");
     return history.Failed.Count == 0 ? 0 : 2;
+}
+
+if (args[0] == "import-expenses")
+{
+    var imported = await new ExpenseCsvImporter(db, business[0].Id).ImportAsync(args[1], dryRun);
+
+    foreach (var line in imported.Lines) Console.WriteLine(line);
+    foreach (var type in imported.NewTypes) Console.WriteLine($"NEW TYPE  {type}");
+    foreach (var supplier in imported.NewSuppliers) Console.WriteLine($"NEW SUPPLIER  {supplier}");
+    foreach (var line in imported.Failed) Console.WriteLine($"FAILED  {line}");
+    Console.WriteLine($"{(dryRun ? "Would add" : "Added")}: {imported.Created}   Already there (skipped): {imported.AlreadyThere}   Without amount: {imported.WithoutAmount}   Failed: {imported.Failed.Count}   Total: {imported.Total:0.00}");
+    return imported.Failed.Count == 0 ? 0 : 2;
 }
 
 if (args[0] == "backfill-order-rates")
