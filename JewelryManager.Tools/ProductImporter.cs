@@ -48,7 +48,7 @@ public record ImportResult(
 /// </summary>
 public class ProductImporter(AppDbContext db, Guid businessId)
 {
-    public async Task<ImportResult> ImportAsync(string jsonPath, bool dryRun)
+    public async Task<ImportResult> ImportAsync(string jsonPath, bool dryRun, bool assumeEmpty = false)
     {
         var rows = JsonSerializer.Deserialize<List<ImportRow>>(
             await File.ReadAllTextAsync(jsonPath),
@@ -60,7 +60,7 @@ public class ProductImporter(AppDbContext db, Guid businessId)
         var products = new ProductsService(db, tenant, pricing);
 
         var collectionIds = await ResolveCollectionsAsync(collections, rows, dryRun);
-        var existing = await LoadExistingKeysAsync();
+        var existing = assumeEmpty ? new HashSet<string>() : await LoadExistingKeysAsync();
 
         int created = 0, skipped = 0;
         var fromRecommendation = new List<string>();
@@ -69,6 +69,20 @@ public class ProductImporter(AppDbContext db, Guid businessId)
         foreach (var row in rows)
         {
             var label = $"גיליון {row.Sheet} שורה {row.SourceRow}: {row.Name} ({row.Material})";
+            if (dryRun)
+            {
+                // Show what the formula gives next to the sheet's own price.
+                try
+                {
+                    var preview = await pricing.CalculateAsync(new CalculatePriceDto(row.Material, row.Weight, 0, row.Additions));
+                    Console.WriteLine($"PREVIEW\t{row.SourceRow}\t{row.Name}\t{row.Material}\t{row.SitePrice}\t{Math.Round(preview.RecommendedPrice)}");
+                }
+                catch (Exception ex)
+                {
+                    Console.WriteLine($"PREVIEW-FAILED\t{row.SourceRow}\t{row.Name}\t{ex.Message}");
+                }
+            }
+
             var key = Key(row.Type, row.Name, row.Material, row.Weight, CollectionNames(row), row.Additions);
             if (!existing.Add(key))
             {
@@ -106,6 +120,26 @@ public class ProductImporter(AppDbContext db, Guid businessId)
         }
 
         return new ImportResult(created, skipped, fromRecommendation, failed);
+    }
+
+    /// <summary>
+    /// Removes every product of the business. Order lines keep their snapshot; only their product link is cleared.
+    /// </summary>
+    public async Task<(int Products, int LinkedOrderLines)> DeleteAllAsync(bool dryRun)
+    {
+        var tenant = TenantFor(businessId);
+        var products = new ProductsService(db, tenant, new PricingService(db, tenant));
+        var ids = await db.Products.AsNoTracking().Where(p => p.BusinessId == businessId).Select(p => p.Id).ToListAsync();
+        var linked = await db.OrderLineItems.AsNoTracking()
+            .CountAsync(i => i.BusinessId == businessId && i.ProductId != null);
+
+        if (!dryRun)
+        {
+            foreach (var id in ids) await products.DeleteProductAsync(id);
+            db.ChangeTracker.Clear();
+        }
+
+        return (ids.Count, linked);
     }
 
     /// <summary>

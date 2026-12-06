@@ -13,10 +13,11 @@ using Microsoft.Extensions.Configuration;
 // ConnectionStrings__Default environment variable. Nothing secret is printed.
 
 if (args.Length < 1 || (args[0] is not ("status" or "relink-orders" or "backfill-order-rates" or "expenses-report") && args.Length < 2)
-    || args[0] is not ("status" or "expenses-report" or "import-products" or "import-orders" or "export-products" or "update-products" or "prepare-review" or "make-single-sheet" or "relink-orders" or "reprice-products" or "read-invoices" or "export-settings" or "import-settings" or "backfill-order-rates" or "import-expenses"))
+    || args[0] is not ("status" or "expenses-report" or "replace-products" or "import-products" or "import-orders" or "export-products" or "update-products" or "prepare-review" or "make-single-sheet" or "relink-orders" or "reprice-products" or "read-invoices" or "export-settings" or "import-settings" or "backfill-order-rates" or "import-expenses"))
 {
     Console.WriteLine("Usage: status   (what is in the database this tool points at)");
     Console.WriteLine("       import-products <file.json> [--dry-run]");
+    Console.WriteLine("       replace-products <file.json> [--dry-run]   (deletes ALL products, then imports the file; order lines keep their snapshot)");
     Console.WriteLine("       import-orders <orders_export.csv> [--dry-run]   (the store's old orders, as finished sales)");
     Console.WriteLine("       export-products <products.xlsx>   (every product in an Excel file to fill in)");
     Console.WriteLine("       update-products <products.xlsx> [--dry-run] [--delete-missing]   (applies the edited Excel file back; --delete-missing also removes products that are not in the file)");
@@ -220,6 +221,17 @@ if (args[0] == "relink-orders")
 }
 
 var importer = new ProductImporter(db, business[0].Id);
+
+if (args[0] == "replace-products")
+{
+    var removed = await importer.DeleteAllAsync(dryRun);
+    Console.WriteLine($"{(dryRun ? "Would delete" : "Deleted")}: {removed.Products} products (order lines losing their product link: {removed.LinkedOrderLines})");
+
+    var replaced = await importer.ImportAsync(args[1], dryRun, assumeEmpty: true);
+    Console.WriteLine($"{(dryRun ? "Would create" : "Created")}: {replaced.Created}   Failed: {replaced.Failed.Count}");
+    foreach (var line in replaced.Failed) Console.WriteLine($"FAILED  {line}");
+    return replaced.Failed.Count == 0 ? 0 : 2;
+}
 
 if (args[0] == "reprice-products")
 {
