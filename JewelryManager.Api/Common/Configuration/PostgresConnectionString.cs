@@ -25,8 +25,9 @@ public static class PostgresConnectionString
             Database = uri.AbsolutePath.TrimStart('/'),
             Username = Uri.UnescapeDataString(userInfo[0]),
             Password = userInfo.Length > 1 ? Uri.UnescapeDataString(userInfo[1]) : null,
-            // The platform's internal network is private; TLS is used when the server offers it.
-            SslMode = SslMode.Prefer,
+            // The platform's internal host has no dots and sits on a private network, so TLS is used when offered.
+            // A public host (dots in the name) must be encrypted, or the server refuses the connection.
+            SslMode = uri.Host.Contains('.') ? SslMode.Require : SslMode.Prefer,
         }.ConnectionString;
     }
 }
