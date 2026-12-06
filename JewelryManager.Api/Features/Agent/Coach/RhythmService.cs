@@ -229,7 +229,7 @@ public class RhythmService(
 
         var inbox = await TryAsync(() => api.GetAsync("/books/inbox", ct));
         var pendingLines = inbox.ValueKind == JsonValueKind.Object && inbox.TryGetProperty("items", out var waiting) && waiting.ValueKind == JsonValueKind.Array
-            ? waiting.EnumerateArray().Count(i => i.TryGetProperty("kind", out var k) && k.GetString() == "Charge")
+            ? waiting.EnumerateArray().Count(i => i.TryGetProperty("kind", out var k) && k.GetString() == "CHARGE")
             : 0;
 
         var completed = await TryAsync(() => api.GetAsync($"/orders?status=completed&from={month}-01&to={today:yyyy-MM-dd}", ct));

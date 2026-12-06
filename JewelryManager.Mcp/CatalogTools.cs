@@ -59,12 +59,12 @@ public class CatalogTools(IBackendApi api)
             var counts = new
             {
                 waiting = items.Count,
-                chargesToExplain = Of("Charge"),
-                receiptsMissing = Of("MissingReceipt"),
-                receiptsToComplete = Of("ReceiptNeedsDetails"),
-                newSuppliers = Of("NewSupplier"),
-                possibleDuplicates = Of("PossibleDuplicate"),
-                recurringMissing = Of("RecurringMissing"),
+                chargesToExplain = Of("CHARGE"),
+                receiptsMissing = Of("MISSING_RECEIPT"),
+                receiptsToComplete = Of("RECEIPT_NEEDS_DETAILS"),
+                newSuppliers = Of("NEW_SUPPLIER"),
+                possibleDuplicates = Of("POSSIBLE_DUPLICATE"),
+                recurringMissing = Of("RECURRING_MISSING"),
             };
             return ToolEnvelope.Ok(JsonSerializer.SerializeToNode(counts));
         });

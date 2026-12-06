@@ -23,6 +23,12 @@ public class BooksController(
         return NoContent();
     }
 
+    [HttpGet("settings")]
+    public Task<BooksSettingsResponse> Settings() => books.GetSettingsAsync();
+
+    [HttpPut("settings")]
+    public Task<BooksSettingsResponse> SaveSettings(SaveBooksSettingsDto dto) => books.SaveSettingsAsync(dto);
+
     // ── Owner draws ──
 
     [HttpGet("draws")]

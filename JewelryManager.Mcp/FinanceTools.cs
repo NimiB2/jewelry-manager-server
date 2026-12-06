@@ -130,7 +130,7 @@ public class FinanceTools(IBackendApi api)
             var expense = result.TryGetProperty("expense", out var e) && e.ValueKind == JsonValueKind.Object ? e : default;
 
             // A likely double is not added; the existing one is shown instead, with nothing to undo.
-            if (ToolSupport.Str(result, "outcome") != "Created" || expense.ValueKind != JsonValueKind.Object)
+            if (ToolSupport.Str(result, "outcome") != "CREATED" || expense.ValueKind != JsonValueKind.Object)
                 return ToolEnvelope.Ok(ResultShaper.Shape(result, ExpenseKeys));
             return ToolEnvelope.Ok(ResultShaper.Shape(expense, ExpenseKeys),
                 new UndoCall("DELETE", $"/expenses/{ToolSupport.IdOf(expense)}", null));

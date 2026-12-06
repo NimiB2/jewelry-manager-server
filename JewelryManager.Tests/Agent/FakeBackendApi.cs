@@ -155,7 +155,7 @@ public class FakeBackendApi : IBackendApi
             return """{"items":[{"id":"44444444-4444-4444-4444-444444444444","kind":"expense","date":"2026-11-03","description":"חומרי גלם","amount":340,"supplier":"ספק בדיקה","hasReceipt":true}],"summary":{"totalIncome":5000,"totalExpenses":1200,"netProfit":3800,"expensesWithoutReceipt":2}}""";
 
         if (path == "/expenses" && method == HttpMethod.Post)
-            return """{"outcome":"Created","message":"ההוצאה נשמרה","expense":{"id":"55555555-5555-5555-5555-555555555555","date":"2026-11-09","description":"בדיקה","amount":340,"supplierName":"ספק בדיקה","status":"MissingBoth"}}""";
+            return """{"outcome":"CREATED","message":"ההוצאה נשמרה","expense":{"id":"55555555-5555-5555-5555-555555555555","date":"2026-11-09","description":"בדיקה","amount":340,"supplierName":"ספק בדיקה","status":"MISSING_BOTH"}}""";
 
         return null;
     }

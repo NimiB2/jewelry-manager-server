@@ -121,6 +121,27 @@ public class BooksService(AppDbContext db, CurrentUserAccessor tenant, Recurring
         return periods;
     }
 
+    // ── Settings ──────────────────────────────────────────────────────────────
+
+    public async Task<BooksSettingsResponse> GetSettingsAsync()
+    {
+        var businessId = tenant.GetBusinessId();
+        var (months, buffer) = await BooksSettings.ScalarsAsync(db, businessId);
+        return new BooksSettingsResponse(await BooksSettings.VatRateAsync(db, businessId) * 100, months, buffer);
+    }
+
+    public async Task<BooksSettingsResponse> SaveSettingsAsync(SaveBooksSettingsDto dto)
+    {
+        var businessId = tenant.GetBusinessId();
+        var settings = await db.Settings.FirstOrDefaultAsync(s => s.BusinessId == businessId)
+            ?? throw new NotFoundException("Settings not found for this business");
+        settings.VatReportingMonths = dto.VatReportingMonths;
+        settings.SafetyBuffer = Math.Round(dto.SafetyBuffer, 2);
+        settings.UpdatedAt = DateTime.UtcNow;
+        await db.SaveChangesAsync();
+        return await GetSettingsAsync();
+    }
+
     // ── Owner draws ───────────────────────────────────────────────────────────
 
     public async Task<List<DrawResponse>> DrawsAsync(DateOnly from, DateOnly to)

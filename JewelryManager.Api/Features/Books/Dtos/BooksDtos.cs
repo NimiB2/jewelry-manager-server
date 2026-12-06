@@ -123,3 +123,10 @@ public record MigrationStatusResponse(
     int FilesMissing,
     int FilesNotInBooks,
     List<string> MissingFiles);
+
+// ── Settings of the books ──
+
+/// <summary>The VAT rate is shown for reference only: it is the "vat" fee of the pricing settings.</summary>
+public record BooksSettingsResponse(decimal VatRatePercent, int VatReportingMonths, decimal SafetyBuffer);
+
+public record SaveBooksSettingsDto([Range(1, 2)] int VatReportingMonths, [Range(0, 100_000_000)] decimal SafetyBuffer);
