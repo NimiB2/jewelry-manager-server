@@ -207,6 +207,47 @@ public class BooksTests(PostgresFixture pg)
     // ── Bank and card charges ─────────────────────────────────────────────────
 
     [Fact]
+    public async Task ChargesOfOneName_AreOneQuestion_AndOneAnswerFilesThemAll()
+    {
+        var b = pg.BusinessZ;
+        var supplier = await With(b, h => h.Suppliers.CreateAsync(new SaveSupplierDto("ספק מנוי לדוגמה", null, null)));
+        var first = await AddLineAsync(b, D(2038, 1, 3), 40, "CLOUDBOX *A1B2C3D4");
+        var second = await AddLineAsync(b, D(2038, 2, 3), 40, "CLOUDBOX *Z9Y8X7W6");
+        await AddLineAsync(b, D(2038, 2, 9), 120, "העברה ב BIT");
+        await AddLineAsync(b, D(2038, 2, 19), 120, "העברה ב BIT");
+
+        var inbox = await With(b, h => h.Inbox.ListAsync());
+        var group = Assert.Single(inbox.Items, i => i.Kind == InboxKind.ChargeGroup);
+        Assert.Equal(2, group.LineIds!.Count);
+        // Each BIT transfer stays its own question.
+        Assert.Equal(2, inbox.Items.Count(i => i.Kind == InboxKind.Charge));
+
+        await With(b, h => h.Inbox.ChargesAsExpensesAsync(group.LineIds!, new ChargeAsExpenseDto(supplier.Id, null, null, null)));
+        Assert.DoesNotContain((await With(b, h => h.Inbox.ListAsync())).Items, i => i.Kind == InboxKind.ChargeGroup);
+        Assert.Equal(2, (await With(b, h => h.Suppliers.GetAsync(supplier.Id))).ExpenseCount);
+    }
+
+    [Fact]
+    public async Task AnExpenseThatIsNotOfTheBusiness_Goes_ButOneWithAReceiptStays()
+    {
+        var b = pg.BusinessZ;
+        var line = await AddLineAsync(b, D(2039, 4, 2), 300, "ביטוח פרטי לדוגמה");
+        var expense = await With(b, h => h.Intake.CreateFromChargeAsync(h.Db.StatementLines.Single(l => l.Id == line), new SaveExpenseDto(D(2039, 4, 2), 300, null, SupplierName: "ביטוח פרטי לדוגמה")));
+        await With(b, h => h.Inbox.NotBusinessAsync(expense.Id, always: true));
+        await Assert.ThrowsAsync<NotFoundException>(() => With(b, h => h.Expenses.GetAsync(expense.Id)));
+        Assert.DoesNotContain((await With(b, h => h.Inbox.ListAsync())).Items, i => i.LineId == line);
+
+        // The next charge of that name is filed by itself.
+        var next = await AddLineAsync(b, D(2039, 5, 2), 300, "ביטוח פרטי לדוגמה");
+        Assert.Equal(1, await With(b, h => h.Intake.ProcessChargesAsync([next])));
+
+        var storage = TempStorage();
+        var reader = new FakeReader(new InvoiceSuggestion(77, D(2039, 6, 1), "ספק עם קבלה לדוגמה", "x", null, 11, "9", null, "ILS"));
+        var withReceipt = await With(b, h => h.Intake.FromUploadAsync("r.pdf", 3, File("r6"), DocumentSource.App), reader, storage);
+        await Assert.ThrowsAsync<BadRequestException>(() => With(b, h => h.Inbox.NotBusinessAsync(withReceipt.Expense!.Id, false)));
+    }
+
+    [Fact]
     public async Task SuppliersThatDifferOnlyByACardReference_BecomeOne_WithTheirExpenses()
     {
         var b = pg.BusinessD;

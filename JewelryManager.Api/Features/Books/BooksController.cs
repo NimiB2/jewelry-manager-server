@@ -73,6 +73,23 @@ public class BooksController(
         return NoContent();
     }
 
+    [HttpPost("charges/group/expense")]
+    public async Task<object> ChargesAsExpenses(ChargesAsExpensesDto dto) => new { done = await inbox.ChargesAsExpensesAsync(dto.LineIds, dto.Expense) };
+
+    [HttpPost("charges/group/ignore")]
+    public async Task<IActionResult> IgnoreCharges(IgnoreChargesDto dto)
+    {
+        await inbox.IgnoreChargesAsync(dto.LineIds, dto.AlwaysForThisPayee);
+        return NoContent();
+    }
+
+    [HttpPost("expenses/{expenseId:guid}/not-business")]
+    public async Task<IActionResult> NotBusiness(Guid expenseId, IgnoreChargeDto dto)
+    {
+        await inbox.NotBusinessAsync(expenseId, dto.AlwaysForThisPayee);
+        return NoContent();
+    }
+
     [HttpPost("charges/ignore-older")]
     public async Task<object> IgnoreOlder(IgnoreOlderDto dto) => new { ignored = await inbox.IgnoreOlderAsync(dto.Before) };
 

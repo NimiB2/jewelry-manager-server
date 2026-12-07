@@ -117,6 +117,8 @@ public enum InboxKind
     VatPeriodDue,
     DeletedOrderWithPayment,
     OlderCharges,
+    // Several charges of one name with nothing to match: one question for all of them.
+    ChargeGroup,
 }
 
 public record InboxItem(
@@ -133,7 +135,8 @@ public record InboxItem(
     Guid? ChargeId,
     Guid? OrderId,
     string? Period,
-    List<ExpenseResponse>? Candidates);
+    List<ExpenseResponse>? Candidates,
+    List<Guid>? LineIds = null);
 
 public record InboxResponse(List<InboxItem> Items, int Count);
 
@@ -149,6 +152,10 @@ public record ChargeAsExpenseDto(
     Guid? OrderId = null);
 
 public record IgnoreChargeDto(bool AlwaysForThisPayee = false);
+
+public record ChargesAsExpensesDto([Required, MinLength(1), MaxLength(500)] List<Guid> LineIds, [Required] ChargeAsExpenseDto Expense);
+
+public record IgnoreChargesDto([Required, MinLength(1), MaxLength(500)] List<Guid> LineIds, bool AlwaysForThisPayee = false);
 
 public record IgnoreOlderDto(DateOnly Before);
 

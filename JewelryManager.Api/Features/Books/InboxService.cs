@@ -38,9 +38,9 @@ public class InboxService(
         var open = await db.StatementLines.AsNoTracking()
             .Where(l => l.BusinessId == businessId && l.Status == StatementLineStatus.Pending && l.Amount > 0)
             .OrderByDescending(l => l.Date).ToListAsync();
-        var recent = open.Where(l => l.Date >= windowStart).ToList();
-        var waiting = await WaitingForChargeAsync(businessId, windowStart);
-        foreach (var line in recent)
+        var waiting = open.Count == 0 ? [] : await WaitingForChargeAsync(businessId, open.Min(l => l.Date));
+        var singles = new List<(StatementLine Line, List<Expense> Candidates)>();
+        foreach (var line in open)
         {
             // The exact amount first; a near one (a price change, a foreign currency) only when nothing is exact.
             var sameMonth = waiting.Where(e => BankMatching.DatesFit(e.Date, line.Date)).ToList();
@@ -48,14 +48,29 @@ public class InboxService(
             var candidates = (exact.Count > 0 ? exact : sameMonth.Where(e => BankMatching.AmountsFit(e.Amount, line.Amount, 5)))
                 .OrderBy(e => Math.Abs(e.Date.DayNumber - line.Date.DayNumber)).Take(3).ToList();
             candidates.AddRange((await PartlyPaidOfPayeeAsync(businessId, line)).Where(e => candidates.All(c => c.Id != e.Id)).Take(3));
+            singles.Add((line, candidates));
+        }
+
+        // Many charges of one name with nothing to match (a subscription, a shop she buys from often): one
+        // question for all of them. BIT and PayBox are never grouped: each transfer paid someone else.
+        var groups = singles
+            .Where(s => s.Candidates.Count == 0 && !SupplierNames.IsGenericPayee(s.Line.Description))
+            .GroupBy(s => SupplierNames.Key(s.Line.Description))
+            .Where(g => g.Key.Length >= 3 && g.Count() >= 2)
+            .OrderByDescending(g => g.Count())
+            .ToList();
+        var grouped = groups.SelectMany(g => g.Select(s => s.Line.Id)).ToHashSet();
+        foreach (var g in groups)
+        {
+            var lines = g.Select(s => s.Line).OrderBy(l => l.Date).ToList();
+            items.Add(new InboxItem(InboxKind.ChargeGroup, $"group:{g.Key}", SupplierNames.WithoutReference(lines[^1].Description),
+                $"{lines.Count} חיובים · {lines[0].Date:dd/MM/yy} עד {lines[^1].Date:dd/MM/yy}", lines.Sum(l => l.Amount), lines[^1].Date,
+                null, null, null, null, null, null, null, null, lines.Select(l => l.Id).ToList()));
+        }
+        foreach (var (line, candidates) in singles.Where(s => !grouped.Contains(s.Line.Id)))
             items.Add(new InboxItem(InboxKind.Charge, $"charge:{line.Id}", line.Description, line.Source == StatementSource.Card ? "כרטיס אשראי" : "בנק",
                 line.Amount, line.Date, line.Id, null, null, null, null, null, null,
                 candidates.Count == 0 ? null : await expenses.ToResponsesAsync(candidates)));
-        }
-        var older = open.Count - recent.Count;
-        if (older > 0)
-            items.Add(new InboxItem(InboxKind.OlderCharges, "older", $"{older} חיובים ישנים שלא סווגו", $"לפני {windowStart:dd/MM/yyyy}",
-                open.Where(l => l.Date < windowStart).Sum(l => l.Amount), windowStart, null, null, null, null, null, null, null, null));
 
         // Receipts that wait for details (the reader could not tell the amount).
         var linkedDocs = db.ExpenseDocuments.Select(l => l.DocumentId);
@@ -143,19 +158,69 @@ public class InboxService(
         return await expenses.LinkChargeAsync(expenseId, lineId, null);
     }
 
+    /// <summary>All the charges of one name are expenses of the business, of the supplier she chose.</summary>
+    public async Task<int> ChargesAsExpensesAsync(List<Guid> lineIds, ChargeAsExpenseDto dto)
+    {
+        var done = 0;
+        foreach (var lineId in lineIds.Distinct())
+        {
+            await ChargeAsExpenseAsync(lineId, dto);
+            done++;
+        }
+        return done;
+    }
+
+    /// <summary>None of these charges is an expense; optionally neither are the next ones of the name.</summary>
+    public async Task IgnoreChargesAsync(List<Guid> lineIds, bool always)
+    {
+        var ids = lineIds.Distinct().ToList();
+        for (var i = 0; i < ids.Count; i++) await IgnoreChargeAsync(ids[i], always && i == 0);
+    }
+
+    /// <summary>
+    /// An expense that is not of the business at all (private insurance paid from the account): it goes, and
+    /// its charge is filed as not an expense. With always, the next charges of the supplier are filed the same
+    /// way and its recurring payment stops being expected. One with a receipt is refused: a receipt is never removed.
+    /// </summary>
+    public async Task NotBusinessAsync(Guid expenseId, bool always)
+    {
+        var businessId = tenant.GetBusinessId();
+        var expense = await db.Expenses.FirstOrDefaultAsync(e => e.Id == expenseId && e.BusinessId == businessId)
+            ?? throw new NotFoundException("Expense not found");
+        if (await db.ExpenseDocuments.AnyAsync(l => l.ExpenseId == expenseId))
+            throw new BadRequestException("יש להוצאה הזאת קבלה, אז היא נשארת. אפשר למחוק אותה מהרשימה אם צריך.");
+
+        var lineIds = await db.ExpenseStatementLines.Where(l => l.ExpenseId == expenseId).Select(l => l.StatementLineId).ToListAsync();
+        await db.StatementLines.Where(l => l.BusinessId == businessId && lineIds.Contains(l.Id))
+            .ExecuteUpdateAsync(s => s.SetProperty(l => l.Status, StatementLineStatus.Ignored));
+        if (always && expense.SupplierId is { } supplierId)
+            await db.Suppliers.Where(s => s.Id == supplierId && s.BusinessId == businessId)
+                .ExecuteUpdateAsync(s => s.SetProperty(x => x.IgnoreCharges, true).SetProperty(x => x.IsProvisional, false));
+        if (always && expense.ExpectedChargeId is { } chargeId)
+            await db.ExpectedCharges.Where(c => c.Id == chargeId && c.BusinessId == businessId)
+                .ExecuteUpdateAsync(s => s.SetProperty(c => c.IsActive, false));
+        await db.Expenses.Where(e => e.BusinessId == businessId && e.PossibleDuplicateOfId == expenseId)
+            .ExecuteUpdateAsync(s => s.SetProperty(e => e.PossibleDuplicateOfId, (Guid?)null));
+        db.Expenses.Remove(expense);
+        await db.SaveChangesAsync();
+    }
+
     /// <summary>Not an expense (a transfer between accounts, a refund). Optionally always, for this payee.</summary>
     public async Task IgnoreChargeAsync(Guid lineId, bool always)
     {
         var line = await OpenLineAsync(lineId);
         line.Status = StatementLineStatus.Ignored;
-        if (always)
+        // "Always" never applies to BIT or PayBox: it would hide every transfer, to anyone.
+        if (always && !SupplierNames.IsGenericPayee(line.Description))
         {
-            var supplier = await suppliers.MatchPayeeAsync(line.Description)
-                ?? (await suppliers.ResolveAsync(line.Description, null, AliasSource.Bank)).Supplier;
+            var known = await suppliers.MatchPayeeAsync(line.Description);
+            var (supplier, created) = known is not null ? (known, false) : await suppliers.ResolveAsync(line.Description, null, AliasSource.Bank);
             if (supplier is not null)
             {
                 supplier.IgnoreCharges = true;
                 supplier.IsProvisional = false;
+                // Made only to remember "not an expense": kept out of her list of suppliers.
+                if (created) supplier.IsArchived = true;
             }
         }
         await db.SaveChangesAsync();
