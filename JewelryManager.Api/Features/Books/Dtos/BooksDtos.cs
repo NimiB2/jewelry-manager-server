@@ -22,6 +22,9 @@ public record MarketingSummary(decimal? Budget, decimal Spent, decimal? Remainin
 
 public record MaterialSummary(decimal Expected, decimal Actual, int OrdersWithoutExpectation);
 
+/// <summary>Her salary by the hours the month's orders took, at the hourly rate each order was priced with.</summary>
+public record HoursSalary(decimal Amount, decimal Hours, decimal Rate);
+
 public record SoldOrder(Guid IncomeId, Guid? OrderId, int? OrderNumber, string Description, DateOnly Date, decimal Amount, decimal Received);
 
 public record MonthResponse(
@@ -42,7 +45,7 @@ public record MonthResponse(
     MaterialSummary Material,
     List<SoldOrder> SoldOrders,
     int StoreOrderAlerts,
-    int InboxCount);
+    HoursSalary Salary);
 
 public record VatPeriodResponse(
     string Period, DateOnly From, DateOnly To, decimal Sales, decimal VatOnSales, decimal Purchases, decimal VatOnPurchases,

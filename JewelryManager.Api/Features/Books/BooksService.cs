@@ -16,7 +16,7 @@ namespace JewelryManager.Api.Features.Books;
 /// the VAT that is not hers, and how much she can safely take. Read-only, computed from the records.
 /// </summary>
 public class BooksService(
-    AppDbContext db, CurrentUserAccessor tenant, RecurringChargesService recurring, InboxService inbox, FinancesService finances)
+    AppDbContext db, CurrentUserAccessor tenant, RecurringChargesService recurring, FinancesService finances)
 {
     private const string NoCategory = "ללא קטגוריה";
 
@@ -89,7 +89,17 @@ public class BooksService(
             expenses.Where(IsVatPayment).Sum(e => e.Amount),
             Math.Round(sold - vatOnSales - (spent - vatOnExpenses), 2),
             vat, occurrences, drawn, draw, marketing, material, soldOrders, alerts,
-            (await inbox.ListAsync()).Count);
+            await HoursSalaryAsync(businessId, incomes));
+    }
+
+    // The same salary the analysis shows: work hours of the month's orders times the rate each was priced with.
+    private async Task<HoursSalary> HoursSalaryAsync(Guid businessId, List<Income> incomes)
+    {
+        var fallback = await db.Settings.AsNoTracking().Where(s => s.BusinessId == businessId).Select(s => s.LaborHourRate).FirstOrDefaultAsync();
+        var fromOrders = incomes.Where(i => i.OrderId != null && (i.WorkHours ?? 0) > 0).ToList();
+        var hours = fromOrders.Sum(i => i.WorkHours ?? 0);
+        var amount = Math.Round(fromOrders.Sum(i => (i.WorkHours ?? 0) * (i.LaborHourRate ?? fallback)), 2);
+        return new HoursSalary(amount, hours, hours > 0 ? Math.Round(amount / hours, 2) : fallback);
     }
 
     /// <summary>

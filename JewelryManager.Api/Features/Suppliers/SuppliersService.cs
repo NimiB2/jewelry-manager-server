@@ -243,8 +243,8 @@ public class SuppliersService(AppDbContext db, CurrentUserAccessor tenant)
         if (exact is not null) return exact;
 
         var businessId = tenant.GetBusinessId();
-        var aliases = await db.SupplierAliases.AsNoTracking().Where(a => a.BusinessId == businessId).ToListAsync();
-        var owners = aliases.Where(a => SupplierNames.Overlap(key, a.Key)).Select(a => a.SupplierId).Distinct().ToList();
+        payeeAliases ??= await db.SupplierAliases.AsNoTracking().Where(a => a.BusinessId == businessId).ToListAsync();
+        var owners = payeeAliases.Where(a => SupplierNames.Overlap(key, a.Key)).Select(a => a.SupplierId).Distinct().ToList();
         return owners.Count == 1 ? await db.Suppliers.FirstAsync(s => s.Id == owners[0]) : null;
     }
 
@@ -287,8 +287,12 @@ public class SuppliersService(AppDbContext db, CurrentUserAccessor tenant)
         return stored.Concat(pending).ToHashSet();
     }
 
+    // The aliases read once per request for matching bank payees (an inbox asks for many lines in a row).
+    private List<SupplierAlias>? payeeAliases;
+
     private void AddAliasRow(Supplier supplier, string text, AliasSource source, HashSet<string> knownKeys)
     {
+        payeeAliases = null;
         var key = SupplierNames.Key(text);
         if (key.Length == 0 || !knownKeys.Add(key)) return;
         db.SupplierAliases.Add(new SupplierAlias
