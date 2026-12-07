@@ -20,7 +20,13 @@ public record DrawBreakdown(
 
 public record VatSummary(decimal Rate, decimal OnSales, decimal OnExpenses, decimal Owed, int ExpensesWithUnknownVat);
 
-public record MarketingSummary(decimal? Budget, decimal Spent, decimal? Remaining, decimal? SuggestedBudget);
+/// <summary>
+/// The month's marketing, and next month's: each with the budget she set and a suggestion (a percent of the
+/// sales expected that month). FromLastYear says the expectation is the same month a year earlier.
+/// </summary>
+public record MarketingSummary(
+    decimal? Budget, decimal Spent, decimal? Remaining, decimal? SuggestedBudget,
+    string NextMonth, decimal? NextBudget, decimal? NextSuggested, decimal Percent, bool FromLastYear);
 
 public record MaterialSummary(decimal Expected, decimal Actual, int OrdersWithoutExpectation);
 
@@ -167,6 +173,7 @@ public record MigrationStatusResponse(
 // ── Settings of the books ──
 
 /// <summary>The VAT rate is shown for reference only: it is the "vat" fee of the pricing settings.</summary>
-public record BooksSettingsResponse(decimal VatRatePercent, int VatReportingMonths, decimal SafetyBuffer);
+public record BooksSettingsResponse(decimal VatRatePercent, int VatReportingMonths, decimal SafetyBuffer, decimal MarketingPercent);
 
-public record SaveBooksSettingsDto([Range(1, 2)] int VatReportingMonths, [Range(0, 100_000_000)] decimal SafetyBuffer);
+public record SaveBooksSettingsDto(
+    [Range(1, 2)] int VatReportingMonths, [Range(0, 100_000_000)] decimal SafetyBuffer, [Range(0, 100)] decimal? MarketingPercent = null);

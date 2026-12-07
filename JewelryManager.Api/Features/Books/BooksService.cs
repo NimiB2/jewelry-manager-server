@@ -269,7 +269,7 @@ public class BooksService(
     {
         var businessId = tenant.GetBusinessId();
         var (months, buffer) = await BooksSettings.ScalarsAsync(db, businessId);
-        return new BooksSettingsResponse(await BooksSettings.VatRateAsync(db, businessId) * 100, months, buffer);
+        return new BooksSettingsResponse(await BooksSettings.VatRateAsync(db, businessId) * 100, months, buffer, await BooksSettings.MarketingPercentAsync(db, businessId));
     }
 
     public async Task<BooksSettingsResponse> SaveSettingsAsync(SaveBooksSettingsDto dto)
@@ -279,6 +279,7 @@ public class BooksService(
             ?? throw new NotFoundException("Settings not found for this business");
         settings.VatReportingMonths = dto.VatReportingMonths;
         settings.SafetyBuffer = Math.Round(dto.SafetyBuffer, 2);
+        if (dto.MarketingPercent is { } percent) settings.MarketingPercent = Math.Round(percent, 2);
         settings.UpdatedAt = DateTime.UtcNow;
         await db.SaveChangesAsync();
         return await GetSettingsAsync();
@@ -370,12 +371,40 @@ public class BooksService(
 
     private async Task<MarketingSummary> MarketingAsync(Guid businessId, string month, decimal spent)
     {
+        var next = Months.Of(Months.Range(month).From.AddMonths(1));
         var budgets = (await db.MarketingBudgets.AsNoTracking().Where(b => b.BusinessId == businessId).ToListAsync())
-            .Where(b => string.CompareOrdinal(b.Month, month) <= 0)
-            .OrderByDescending(b => b.Month).Take(2).ToList();
+            .Where(b => string.CompareOrdinal(b.Month, next) <= 0)
+            .OrderByDescending(b => b.Month).ToList();
         var current = budgets.FirstOrDefault(b => b.Month == month);
-        var previous = budgets.FirstOrDefault(b => b.Month != month);
-        return new MarketingSummary(current?.Amount, spent, current is null ? null : current.Amount - spent, current is null ? previous?.Amount : null);
+        var nextBudget = budgets.FirstOrDefault(b => b.Month == next);
+        var lastSet = budgets.FirstOrDefault(b => string.CompareOrdinal(b.Month, month) < 0);
+
+        var percent = await BooksSettings.MarketingPercentAsync(db, businessId);
+        var (expectedNow, fromLastYear) = await ExpectedSalesAsync(businessId, month);
+        var (expectedNext, nextFromLastYear) = await ExpectedSalesAsync(businessId, next);
+        // Without any sales to go by, the last budget she set is the best guess.
+        decimal? Suggest(decimal expected, decimal? fallback) => expected > 0 ? MarketingMath.Suggest(expected, percent) : fallback;
+
+        return new MarketingSummary(
+            current?.Amount, spent, current is null ? null : current.Amount - spent, Suggest(expectedNow, lastSet?.Amount),
+            next, nextBudget?.Amount, Suggest(expectedNext, current?.Amount ?? lastSet?.Amount), percent, nextFromLastYear);
+    }
+
+    /// <summary>
+    /// The sales a month will probably have: the same month last year (jewelry sells by season), or, without it,
+    /// the average of the three months before the month.
+    /// </summary>
+    private async Task<(decimal Expected, bool FromLastYear)> ExpectedSalesAsync(Guid businessId, string month)
+    {
+        var (from, to) = Months.Range(month);
+        var lastYear = await db.Incomes.AsNoTracking()
+            .Where(i => i.BusinessId == businessId && i.Date >= from.AddYears(-1) && i.Date <= to.AddYears(-1))
+            .SumAsync(i => (decimal?)i.Amount) ?? 0;
+        if (lastYear > 0) return (lastYear, true);
+        var recent = await db.Incomes.AsNoTracking()
+            .Where(i => i.BusinessId == businessId && i.Date >= from.AddMonths(-3) && i.Date < from)
+            .SumAsync(i => (decimal?)i.Amount) ?? 0;
+        return (recent / 3, false);
     }
 
     // What the sold orders' material should have cost, next to what was bought for orders (both without VAT).

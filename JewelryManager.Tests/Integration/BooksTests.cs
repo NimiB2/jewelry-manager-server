@@ -286,7 +286,8 @@ public class BooksTests(PostgresFixture pg)
     [Fact]
     public async Task TheMarketingBudget_IsSetPerMonth_AndShowsWhatIsLeft()
     {
-        var b = pg.BusinessR;
+        // A business with no sales at all, so the suggestion falls back to the last budget she set.
+        var b = pg.BusinessL;
         var marketing = (await With(b, h => h.Categories.ListAsync())).First(c => c.Bucket == CostBucket.Marketing);
         await With(b, h => h.Books.SetBudgetAsync("2031-02", 500));
         await With(b, h => h.Intake.CreateManualAsync(new SaveExpenseDto(D(2031, 2, 3), 120, "מודעה", CategoryId: marketing.Id, PaidOutsideBank: true)));

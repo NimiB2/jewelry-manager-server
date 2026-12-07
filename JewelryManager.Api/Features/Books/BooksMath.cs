@@ -115,6 +115,13 @@ public static class SafeToDraw
     }
 }
 
+public static class MarketingMath
+{
+    /// <summary>A percent of the expected sales, rounded to 50 so it reads as a budget and not a calculation.</summary>
+    public static decimal Suggest(decimal expectedSales, decimal percent) =>
+        Math.Round(expectedSales * percent / 100m / 50m, MidpointRounding.AwayFromZero) * 50m;
+}
+
 /// <summary>
 /// Enum values in a query string, written the way the API writes them in JSON (MISSING_RECEIPT). The JSON
 /// converter does not apply to query strings, so these are read here.

@@ -96,4 +96,11 @@ public class BooksMathTests
         Assert.Equal(number, found?.Number);
         Assert.Equal(total, found?.Total);
     }
+
+    [Theory]
+    [InlineData(20000, 8, 1600)]
+    [InlineData(13700, 8, 1100)]
+    [InlineData(0, 8, 0)]
+    public void MarketingSuggestion_IsAPercentOfExpectedSales_RoundedTo50(decimal sales, decimal percent, decimal expected) =>
+        Assert.Equal(expected, MarketingMath.Suggest(sales, percent));
 }

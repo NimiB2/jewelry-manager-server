@@ -17,6 +17,9 @@ public static class BooksSettings
         return (percent ?? 0) / 100m;
     }
 
+    public static async Task<decimal> MarketingPercentAsync(AppDbContext db, Guid businessId) =>
+        await db.Settings.AsNoTracking().Where(s => s.BusinessId == businessId).Select(s => (decimal?)s.MarketingPercent).FirstOrDefaultAsync() ?? 8;
+
     public static async Task<(int VatReportingMonths, decimal SafetyBuffer)> ScalarsAsync(AppDbContext db, Guid businessId)
     {
         var row = await db.Settings.AsNoTracking()

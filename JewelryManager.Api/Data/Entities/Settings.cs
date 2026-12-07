@@ -22,6 +22,9 @@ public class Settings
     // An amount always kept in the account, taken off what she can draw.
     public decimal SafetyBuffer { get; set; }
 
+    // The marketing budget suggested for a month: this percent of the sales expected in it.
+    public decimal MarketingPercent { get; set; } = 8;
+
     public DateTime CreatedAt { get; set; }
     public DateTime UpdatedAt { get; set; }
 }

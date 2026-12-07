@@ -98,6 +98,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             e.Property(s => s.TestOrderPrefix).HasMaxLength(50).HasDefaultValue("בדיקה");
             e.Property(s => s.VatReportingMonths).HasDefaultValue(2);
             e.Property(s => s.SafetyBuffer).HasPrecision(18, 2);
+            e.Property(s => s.MarketingPercent).HasPrecision(5, 2);
 
             // One settings row per business.
             e.HasIndex(s => s.BusinessId).IsUnique();

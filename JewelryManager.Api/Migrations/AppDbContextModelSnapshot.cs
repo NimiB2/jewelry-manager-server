@@ -1981,6 +1981,10 @@ namespace JewelryManager.Api.Migrations
                         .HasPrecision(18, 4)
                         .HasColumnType("numeric(18,4)");
 
+                    b.Property<decimal>("MarketingPercent")
+                        .HasPrecision(5, 2)
+                        .HasColumnType("numeric(5,2)");
+
                     b.Property<decimal>("ProfitFloorPercent")
                         .HasPrecision(18, 4)
                         .HasColumnType("numeric(18,4)");
