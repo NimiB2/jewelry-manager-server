@@ -184,6 +184,65 @@ public class SuppliersService(AppDbContext db, CurrentUserAccessor tenant)
             .ToList();
     }
 
+    public const string KeysRunName = "supplier-keys-v2";
+
+    /// <summary>
+    /// Once per business, after the rule for a supplier's key changed (card references are ignored now): every
+    /// spelling gets its new key, and suppliers that turn out to have the same key are joined into one (the one
+    /// with the most expenses stays, its name without the reference). Expenses and spellings all stay.
+    /// </summary>
+    public async Task<int> RekeyAsync()
+    {
+        var businessId = tenant.GetBusinessId();
+        if (await db.DataMigrationRuns.AnyAsync(r => r.BusinessId == businessId && r.Name == KeysRunName)) return 0;
+
+        // 1. Suppliers whose spellings now share a key are the same supplier.
+        var aliases = await db.SupplierAliases.AsNoTracking().Where(a => a.BusinessId == businessId).ToListAsync();
+        var suppliers = await db.Suppliers.AsNoTracking().Where(s => s.BusinessId == businessId).ToListAsync();
+        var keyOf = aliases.Select(a => (a.SupplierId, Key: SupplierNames.Key(a.Text)))
+            .Concat(suppliers.Select(s => (SupplierId: s.Id, Key: SupplierNames.Key(s.Name))))
+            .Where(x => x.Key.Length >= 3).ToList();
+        var parent = suppliers.ToDictionary(s => s.Id, s => s.Id);
+        Guid Find(Guid id) => parent[id] == id ? id : parent[id] = Find(parent[id]);
+        foreach (var group in keyOf.GroupBy(x => x.Key))
+        {
+            var ids = group.Select(x => x.SupplierId).Where(parent.ContainsKey).Distinct().ToList();
+            foreach (var other in ids.Skip(1)) parent[Find(other)] = Find(ids[0]);
+        }
+        var counts = await db.Expenses.Where(e => e.BusinessId == businessId && e.SupplierId != null)
+            .GroupBy(e => e.SupplierId!.Value).Select(g => new { g.Key, Count = g.Count() }).ToDictionaryAsync(x => x.Key, x => x.Count);
+        var merged = 0;
+        foreach (var family in suppliers.GroupBy(s => Find(s.Id)).Where(g => g.Count() > 1))
+        {
+            var keep = family.OrderByDescending(s => counts.GetValueOrDefault(s.Id)).ThenBy(s => s.IsProvisional).ThenBy(s => s.CreatedAt).First();
+            await MergeAsync(new MergeSuppliersDto(keep.Id, family.Where(s => s.Id != keep.Id).Select(s => s.Id).ToList()));
+            merged += family.Count() - 1;
+        }
+
+        // 2. One spelling row per key, each with its new key; names lose their reference.
+        var rows = await db.SupplierAliases.Where(a => a.BusinessId == businessId).ToListAsync();
+        var seen = new HashSet<string>();
+        foreach (var row in rows.OrderBy(r => r.Id))
+        {
+            var key = SupplierNames.Key(row.Text);
+            if (key.Length == 0 || !seen.Add(key)) db.SupplierAliases.Remove(row);
+        }
+        await db.SaveChangesAsync();
+        foreach (var row in rows.Where(r => db.Entry(r).State != EntityState.Detached)) row.Key = SupplierNames.Key(row.Text);
+        foreach (var supplier in await db.Suppliers.Where(s => s.BusinessId == businessId).ToListAsync())
+        {
+            var clean = SupplierNames.WithoutReference(supplier.Name);
+            if (clean.Length > 0 && clean != supplier.Name) supplier.Name = await FreeNameAsync(clean);
+        }
+        db.DataMigrationRuns.Add(new DataMigrationRun
+        {
+            Id = Guid.NewGuid(), BusinessId = businessId, Name = KeysRunName, RanAt = DateTime.UtcNow, Summary = $"{{\"merged\":{merged}}}",
+        });
+        await db.SaveChangesAsync();
+        payeeAliases = null;
+        return merged;
+    }
+
     /// <summary>She said these are different suppliers: their names are never suggested together again.</summary>
     public async Task MarkDifferentAsync(List<Guid> ids)
     {

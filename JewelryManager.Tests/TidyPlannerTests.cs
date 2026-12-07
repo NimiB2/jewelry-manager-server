@@ -127,4 +127,11 @@ public class TidyPlannerTests
         Assert.Empty(plan.TransferLinks);
         Assert.Equal(1, plan.ChargesUnknownPayee);
     }
+
+    [Theory]
+    [InlineData("ADSHOP *22PQQGS3Z4", "adshop")]
+    [InlineData("ADSHOP *Z5XJHF63Z4", "adshop")]
+    [InlineData("PAYPAL *SHOPNAME", "paypalshopname")]
+    public void ACardReference_IsNotPartOfTheSupplierName(string text, string key) =>
+        Assert.Equal(key, SupplierNames.Key(text));
 }

@@ -9,10 +9,17 @@ public static class SupplierNames
 {
     private static readonly HashSet<string> CompanySuffixes = ["בע\"מ", "בע״מ", "בע'מ", "בעמ", "ltd", "inc", "llc"];
 
+    // A card charge often ends with a reference that changes every time ("FACEBK *22PQQGS3Z4"): letters and
+    // digits after a star. A name after a star ("PAYPAL *ETSY") has no digits and stays.
+    private static readonly Regex Reference = new(@"\*\s*(?=[A-Za-z0-9]*\d)[A-Za-z0-9]{4,}", RegexOptions.Compiled);
+
+    /// <summary>The name without a changing card reference.</summary>
+    public static string WithoutReference(string name) => Reference.Replace(name, "").Trim().TrimEnd('*').Trim();
+
     public static string Key(string? name)
     {
         if (string.IsNullOrWhiteSpace(name)) return "";
-        var words = name.ToLowerInvariant()
+        var words = WithoutReference(name).ToLowerInvariant()
             .Split([' ', '\t'], StringSplitOptions.RemoveEmptyEntries)
             .Where(w => !CompanySuffixes.Contains(w.Trim('.', ',')));
         return new string(string.Concat(words).Where(char.IsLetterOrDigit).ToArray());

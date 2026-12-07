@@ -1,10 +1,12 @@
 using System.Text.Json;
+using JewelryManager.Api.Auth;
 using JewelryManager.Api.Data;
 using JewelryManager.Api.Data.Entities;
 using JewelryManager.Api.Features.Books.Dtos;
 using JewelryManager.Api.Features.Categories;
 using JewelryManager.Api.Features.Documents;
 using JewelryManager.Api.Features.Invoices;
+using JewelryManager.Api.Features.Suppliers;
 using Microsoft.EntityFrameworkCore;
 
 namespace JewelryManager.Api.Features.Books;
@@ -291,10 +293,14 @@ public class BooksStartupWorker(IServiceScopeFactory scopes, ILogger<BooksStartu
             using var scope = scopes.CreateScope();
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
             var importer = scope.ServiceProvider.GetRequiredService<LegacyBooksImporter>();
+            var tenant = scope.ServiceProvider.GetRequiredService<CurrentUserAccessor>();
+            var suppliers = scope.ServiceProvider.GetRequiredService<SuppliersService>();
             foreach (var businessId in await db.Businesses.AsNoTracking().Select(b => b.Id).ToListAsync(stoppingToken))
             {
                 await importer.RunAsync(businessId);
                 await importer.FillHashesAsync(businessId);
+                tenant.UseBusiness(businessId);
+                await suppliers.RekeyAsync();
             }
         }
         catch (Exception ex)

@@ -207,6 +207,34 @@ public class BooksTests(PostgresFixture pg)
     // ── Bank and card charges ─────────────────────────────────────────────────
 
     [Fact]
+    public async Task SuppliersThatDifferOnlyByACardReference_BecomeOne_WithTheirExpenses()
+    {
+        var b = pg.BusinessD;
+        await using (var db = pg.NewDb())
+        {
+            foreach (var text in new[] { "ADSHOP *22PQQGS3Z4", "ADSHOP *Z5XJHF63Z4" })
+            {
+                var id = Guid.NewGuid();
+                db.Suppliers.Add(new Supplier { Id = id, BusinessId = b, Name = text, CreatedAt = DateTime.UtcNow });
+                // Stored the way the old rule wrote the key, reference and all.
+                db.SupplierAliases.Add(new SupplierAlias { Id = Guid.NewGuid(), BusinessId = b, SupplierId = id, Text = text, Key = text.ToLowerInvariant().Replace(" ", "").Replace("*", ""), Source = AliasSource.Bank });
+            }
+            await db.SaveChangesAsync();
+        }
+        var first = (await With(b, h => h.Suppliers.ListAsync())).First(s => s.Name.EndsWith("3Z4") && s.Name.Contains("22P"));
+        await With(b, h => h.Intake.CreateManualAsync(new SaveExpenseDto(D(2037, 1, 5), 50, "מודעה", SupplierId: first.Id)));
+
+        Assert.Equal(1, await With(b, h => h.Suppliers.RekeyAsync()));
+        var one = Assert.Single(await With(b, h => h.Suppliers.ListAsync()));
+        Assert.Equal("ADSHOP", one.Name);
+        Assert.Equal(1, one.ExpenseCount);
+
+        // A new charge with yet another reference is that supplier, and the run does not repeat.
+        Assert.Equal(one.Id, (await With(b, h => h.Suppliers.MatchPayeeAsync("ADSHOP *QQ77RR88")))?.Id);
+        Assert.Equal(0, await With(b, h => h.Suppliers.RekeyAsync()));
+    }
+
+    [Fact]
     public async Task AFreshStart_KeepsOnlyExpensesWithAReceipt_AndRemovesEveryBankLine()
     {
         var b = pg.BusinessE;
