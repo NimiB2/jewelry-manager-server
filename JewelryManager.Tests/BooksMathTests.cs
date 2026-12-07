@@ -42,6 +42,10 @@ public class BooksMathTests
         Assert.Equal(400m, SafeToDraw.Calculate(new DrawInputs(1180, 0, 590, 90, 0, 100, 0)));
         Assert.Equal(0m, SafeToDraw.Calculate(new DrawInputs(100, 0, 590, 0, 0, 0, 0)));
         Assert.Equal(150m, SafeToDraw.Calculate(new DrawInputs(1000, 100, 300, 100, 200, 0, 150)));
+
+        // The salary is paid up to what is free; what she already took comes off what is left to take.
+        Assert.Equal((2175m, 1175m), SafeToDraw.ForSalary(5519, 2175, 1000));
+        Assert.Equal((400m, 0m), SafeToDraw.ForSalary(400, 2175, 600));
     }
 
     [Fact]

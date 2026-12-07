@@ -64,12 +64,16 @@ public class BooksService(
         var drawn = await db.OwnerDraws.AsNoTracking().Where(d => d.BusinessId == businessId && d.Date >= from && d.Date <= to).SumAsync(d => (decimal?)d.Amount) ?? 0;
 
         var paidOut = await PaidOutAsync(businessId, from, to, categories);
-        var inputs = new DrawInputs(received, refunded, paidOut, Math.Max(0, vat.Owed), stillDue, drawn, settings.SafetyBuffer);
-        var safe = SafeToDraw.Calculate(inputs);
-        var draw = new DrawBreakdown(received, refunded, paidOut, inputs.VatToSetAside, stillDue, drawn, settings.SafetyBuffer, safe,
-            Math.Max(0, Math.Round(received - refunded - paidOut - drawn - safe, 2)));
-
         var marketing = await MarketingAsync(businessId, month, buckets.First(b => b.Bucket == CostBucket.Marketing).Total);
+        var marketingPlanned = to < today ? 0 : Math.Max(0, marketing.Remaining ?? 0);
+        var salary = await HoursSalaryAsync(businessId, incomes);
+
+        var inputs = new DrawInputs(received, refunded, paidOut, Math.Max(0, vat.Owed), stillDue, marketingPlanned, settings.SafetyBuffer);
+        var free = SafeToDraw.Calculate(inputs);
+        var (canPay, leftToDraw) = SafeToDraw.ForSalary(free, salary.Amount, drawn);
+        var draw = new DrawBreakdown(received, refunded, paidOut, inputs.VatToSetAside, stillDue, marketingPlanned, settings.SafetyBuffer, free,
+            salary.Amount, canPay, drawn, leftToDraw);
+
         var orderIds = incomes.Where(i => i.OrderId != null).Select(i => i.OrderId!.Value).ToList();
         var material = await MaterialAsync(orderIds, buckets.First(b => b.Bucket == CostBucket.OrderCosts));
 
@@ -89,7 +93,7 @@ public class BooksService(
             expenses.Where(IsVatPayment).Sum(e => e.Amount),
             Math.Round(sold - vatOnSales - (spent - vatOnExpenses), 2),
             vat, occurrences, drawn, draw, marketing, material, soldOrders, alerts,
-            await HoursSalaryAsync(businessId, incomes),
+            salary,
             await AccountAsync(businessId, from, to, occurrences, settings.VatReportingMonths, orderIds));
     }
 

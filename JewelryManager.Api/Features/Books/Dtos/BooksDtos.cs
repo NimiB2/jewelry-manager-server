@@ -9,12 +9,14 @@ public record BucketTotal(CostBucket Bucket, decimal Total, decimal Vat, int Cou
 
 public record CategoryTotal(Guid? CategoryId, string Name, decimal Total, int Count);
 
-/// <summary>Each line of "how much can she draw", so the screen can show how the number was reached.</summary>
+/// <summary>
+/// Each line of "can the business pay my salary this month", in order: in, out, VAT, recurring and marketing
+/// still to come, buffer = free for the salary; then the salary, what of it the month can pay, what she took.
+/// </summary>
 public record DrawBreakdown(
     decimal Received, decimal Refunded, decimal Paid, decimal VatToSetAside, decimal RecurringStillDue,
-    decimal AlreadyDrawn, decimal SafetyBuffer, decimal SafeToDraw,
-    // What stays in the business from this month's money after she takes SafeToDraw (VAT, charges to come, buffer).
-    decimal StaysInBusiness);
+    decimal MarketingPlanned, decimal SafetyBuffer, decimal FreeForSalary,
+    decimal Salary, decimal CanPay, decimal AlreadyDrawn, decimal LeftToDraw);
 
 public record VatSummary(decimal Rate, decimal OnSales, decimal OnExpenses, decimal Owed, int ExpensesWithUnknownVat);
 

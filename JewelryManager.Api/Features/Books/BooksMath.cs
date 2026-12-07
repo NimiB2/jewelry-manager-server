@@ -87,24 +87,32 @@ public static partial class Months
     }
 }
 
-/// <summary>Everything that goes into "how much can she take this month", each part on its own line.</summary>
+/// <summary>The month's money for her salary, line by line, in the order the screen shows it.</summary>
 public record DrawInputs(
     decimal Received,
     decimal Refunded,
     decimal Paid,
     decimal VatToSetAside,
     decimal RecurringStillDue,
-    decimal AlreadyDrawn,
+    decimal MarketingPlanned,
     decimal SafetyBuffer);
 
 public static class SafeToDraw
 {
     /// <summary>
-    /// Money that came in, less what went out, less this month's VAT (it is not hers), less the recurring
-    /// charges still to come this month, less what she already took and the buffer she keeps. Never below zero.
+    /// What this month's money leaves for her salary: what came in, less what went out, less this month's VAT
+    /// (not hers), less the recurring payments and the marketing still planned this month, less the buffer.
+    /// Only this month counts; money left from earlier months does not. Never below zero.
     /// </summary>
     public static decimal Calculate(DrawInputs i) =>
-        Math.Max(0, Math.Round(i.Received - i.Refunded - i.Paid - i.VatToSetAside - i.RecurringStillDue - i.AlreadyDrawn - i.SafetyBuffer, 2));
+        Math.Max(0, Math.Round(i.Received - i.Refunded - i.Paid - i.VatToSetAside - i.RecurringStillDue - i.MarketingPlanned - i.SafetyBuffer, 2));
+
+    /// <summary>How much of the salary the month can pay, and how much of that she has not taken yet.</summary>
+    public static (decimal CanPay, decimal LeftToDraw) ForSalary(decimal free, decimal salary, decimal drawn)
+    {
+        var canPay = Math.Min(Math.Max(0, salary), free);
+        return (Math.Round(canPay, 2), Math.Round(Math.Max(0, canPay - drawn), 2));
+    }
 }
 
 /// <summary>

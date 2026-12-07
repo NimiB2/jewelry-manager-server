@@ -225,8 +225,8 @@ public class BooksTests(PostgresFixture pg)
         Assert.Equal(700, month.VatPaymentsThisMonth);
         Assert.Equal(180, month.Vat.OnSales);
         Assert.Equal(90, month.Vat.Owed);
-        Assert.Equal(400, month.Draw.SafeToDraw);
-        Assert.Equal(90, month.Draw.StaysInBusiness); // the VAT set aside stays in the business
+        Assert.Equal(500, month.Draw.FreeForSalary); // 1180 in, 590 out, 90 VAT set aside
+        Assert.Equal(100, month.Draw.AlreadyDrawn);
         Assert.Equal(500, month.Profit); // 1000 without VAT, less 500 without VAT
 
         // Salary and profit: the VAT on the sales is not hers, and the VAT payment is not a cost.
