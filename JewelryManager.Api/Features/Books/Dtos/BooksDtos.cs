@@ -39,8 +39,13 @@ public record EarningsResponse(
     decimal Sales,
     decimal VatOnSales,
     decimal OrderCosts,
-    decimal BusinessCosts,
+    decimal OperationsCosts,
+    decimal MarketingCosts,
+    // Sales without VAT, less order, operations and marketing costs.
     decimal ProfitBeforeSalary,
+    // Income tax and national insurance advances: paid from the profit, not costs of it.
+    decimal TaxAdvances,
+    // What stays in the business after the tax advances and her salary.
     decimal ProfitAfterSalary,
     decimal? SalesPerHour,
     EarningsCompare? Previous);

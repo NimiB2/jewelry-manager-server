@@ -232,7 +232,8 @@ public class BooksTests(PostgresFixture pg)
         // Salary and profit: the VAT on the sales is not hers, and the VAT payment is not a cost.
         var earned = await With(b, h => h.Books.EarningsAsync(2031, 1));
         Assert.Equal(180, earned.VatOnSales);
-        Assert.Equal(500, earned.BusinessCosts);
+        Assert.Equal(500, earned.OperationsCosts);
+        Assert.Equal(0, earned.TaxAdvances); // the VAT payment is not a tax advance
         Assert.Equal(500, earned.ProfitBeforeSalary);
 
         // The VAT payment settles the period before it (November-December), not January's.

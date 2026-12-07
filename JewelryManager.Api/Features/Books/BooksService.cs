@@ -160,13 +160,15 @@ public class BooksService(
         return new EarningsResponse(
             month is { } p ? $"{year:0000}-{p:00}" : $"{year:0000}", from, to,
             current.Salary.Amount, current.Salary.Hours, current.Salary.Rate, lines,
-            current.Sales, current.Vat, current.OrderCosts, current.BusinessCosts,
-            current.Before, current.Before - current.Salary.Amount,
+            current.Sales, current.Vat, current.OrderCosts, current.Operations, current.Marketing,
+            current.Before, current.TaxAdvances, Math.Round(current.Before - current.TaxAdvances - current.Salary.Amount, 2),
             current.Salary.Hours > 0 ? Math.Round((current.Sales - current.Vat) / current.Salary.Hours, 2) : null,
             previous.Sales == 0 && previous.Salary.Amount == 0 ? null : new EarningsCompare(previous.Sales, previous.Salary.Amount, previous.Before));
     }
 
-    private sealed record Earned(List<Income> Incomes, decimal Sales, decimal Vat, decimal OrderCosts, decimal BusinessCosts, decimal Before, HoursSalary Salary);
+    private sealed record Earned(
+        List<Income> Incomes, decimal Sales, decimal Vat, decimal OrderCosts, decimal Operations, decimal Marketing,
+        decimal Before, decimal TaxAdvances, HoursSalary Salary);
 
     private async Task<Earned> EarnedAsync(Guid businessId, DateOnly from, DateOnly to)
     {
@@ -181,9 +183,13 @@ public class BooksService(
         var sales = incomes.Sum(i => i.Amount);
         var vat = VatMath.Inside(sales, rate);
         var orderCosts = Math.Round(expenses.Where(e => BucketOf(e) == CostBucket.OrderCosts).Sum(Net), 2);
-        var business = Math.Round(expenses.Where(e => BucketOf(e) is CostBucket.Operations or CostBucket.Marketing).Sum(Net), 2);
+        var operations = Math.Round(expenses.Where(e => BucketOf(e) == CostBucket.Operations).Sum(Net), 2);
+        var marketing = Math.Round(expenses.Where(e => BucketOf(e) == CostBucket.Marketing).Sum(Net), 2);
+        bool IsVatPayment(Expense e) => e.CategoryId is { } c && categories.TryGetValue(c, out var cat) && cat.IsVatPayment;
+        var taxes = Math.Round(expenses.Where(e => BucketOf(e) == CostBucket.Authorities && !IsVatPayment(e)).Sum(e => e.Amount), 2);
         var salary = await HoursSalaryAsync(businessId, incomes);
-        return new Earned(incomes, sales, vat, orderCosts, business, Math.Round(sales - vat - orderCosts - business, 2), salary);
+        return new Earned(incomes, sales, vat, orderCosts, operations, marketing,
+            Math.Round(sales - vat - orderCosts - operations - marketing, 2), taxes, salary);
     }
 
     // The same salary the analysis shows: work hours of the month's orders times the rate each was priced with.
