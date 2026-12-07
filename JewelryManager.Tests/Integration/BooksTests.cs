@@ -47,6 +47,27 @@ public class BooksTests(PostgresFixture pg)
     // ── Typed expenses and suppliers ──────────────────────────────────────────
 
     [Fact]
+    public async Task TheTidyPreview_ReadsTheRealBooks_AndChangesNothing()
+    {
+        var b = pg.BusinessF;
+        var typed = await With(b, h => h.Intake.CreateManualAsync(new SaveExpenseDto(D(2034, 5, 3), 260, "חרוזים", SupplierName: "ספק חרוזים לדוגמה")));
+        await AddLineAsync(b, D(2034, 5, 4), 260, "ספק חרוזים לדוגמה");
+        await AddLineAsync(b, D(2034, 5, 9), 75, "משהו שאף אחד לא מכיר");
+
+        var preview = await With(b, h => new TidyService(h.Db, h.Tenant).PreviewAsync());
+        var year = preview.Years.Single(y => y.Year == 2034);
+        Assert.Equal(1, year.Expenses);
+        Assert.Equal(1, year.NoCharge);
+        Assert.Equal(2, year.OpenCharges);
+        Assert.Equal(1, preview.Actions.ChargeLinks);
+        Assert.Equal(1, preview.Actions.ChargesUnknownPayee);
+
+        // Only a look: the charge is still open and the expense still has none.
+        var again = await With(b, h => h.Expenses.GetAsync(typed.Expense!.Id));
+        Assert.Empty(again.Charges);
+    }
+
+    [Fact]
     public async Task ASalary_ToldByTheButtonAndByTheBank_IsCountedOnce()
     {
         var b = pg.BusinessK;

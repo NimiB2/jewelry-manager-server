@@ -170,6 +170,17 @@ public record MigrationStatusResponse(
     int FilesNotInBooks,
     List<string> MissingFiles);
 
+// ── Tidy-up of all the books ──
+
+/// <summary>How messy the books are, year by year, and what the tidy-up would do. Read only.</summary>
+public record TidyPreviewResponse(List<TidyYear> Years, int ProvisionalSuppliers, int FlaggedDuplicates, TidyActions Actions);
+
+public record TidyYear(int Year, int Expenses, int NoCategory, int NoSupplier, int MissingReceipt, int NoCharge, int OpenCharges);
+
+public record TidyActions(
+    int CategoryFills, int SupplierDefaults, int ChargeLinks, int Merges, int ExpensesFromCharges, int IgnoredCharges,
+    int ChargesUnknownPayee, int ChargesAmbiguous);
+
 // ── Settings of the books ──
 
 /// <summary>The VAT rate is shown for reference only: it is the "vat" fee of the pricing settings.</summary>

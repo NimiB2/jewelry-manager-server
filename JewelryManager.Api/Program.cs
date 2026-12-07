@@ -97,6 +97,7 @@ builder.Services.AddScoped<JewelryManager.Api.Features.RecurringCharges.Recurrin
 builder.Services.AddScoped<JewelryManager.Api.Features.Payments.OrderPaymentsService>();
 builder.Services.AddScoped<JewelryManager.Api.Features.Books.BooksService>();
 builder.Services.AddScoped<JewelryManager.Api.Features.Books.InboxService>();
+builder.Services.AddScoped<JewelryManager.Api.Features.Books.TidyService>();
 builder.Services.AddScoped<JewelryManager.Api.Features.Books.AccountantExportService>();
 builder.Services.AddScoped<JewelryManager.Api.Features.Books.LegacyBooksImporter>();
 builder.Services.AddScoped<JewelryManager.Api.Features.Books.BooksMaintenanceService>();

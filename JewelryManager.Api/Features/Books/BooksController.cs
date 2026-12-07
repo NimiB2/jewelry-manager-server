@@ -7,7 +7,7 @@ namespace JewelryManager.Api.Features.Books;
 [ApiController]
 [Route("books")]
 public class BooksController(
-    BooksService books, InboxService inbox, AccountantExportService export, BooksMaintenanceService maintenance) : ControllerBase
+    BooksService books, InboxService inbox, AccountantExportService export, BooksMaintenanceService maintenance, TidyService tidy) : ControllerBase
 {
     /// <param name="month">Like 2026-12.</param>
     [HttpGet("month/{month}")]
@@ -84,6 +84,10 @@ public class BooksController(
         File(await export.BuildAsync(from, to), "application/zip", $"books_{from:yyyy-MM-dd}_{to:yyyy-MM-dd}.zip");
 
     // ── The move from the first expenses model ──
+
+    /// <summary>What the tidy-up of all the books would do. Changes nothing.</summary>
+    [HttpGet("tidy")]
+    public Task<TidyPreviewResponse> Tidy() => tidy.PreviewAsync();
 
     [HttpGet("migration")]
     public Task<MigrationStatusResponse> Migration() => maintenance.StatusAsync();
