@@ -22,6 +22,13 @@ public class SuppliersController(SuppliersService service) : ControllerBase
     [HttpPut("{id:guid}")]
     public Task<SupplierResponse> Update(Guid id, SaveSupplierDto dto) => service.UpdateAsync(id, dto);
 
+    [HttpPost("{id:guid}/archive")]
+    public async Task<IActionResult> Archive(Guid id, ArchiveSupplierDto dto)
+    {
+        await service.ArchiveAsync(id, dto.Archived);
+        return NoContent();
+    }
+
     [HttpPost("{id:guid}/confirm")]
     public async Task<IActionResult> Confirm(Guid id)
     {

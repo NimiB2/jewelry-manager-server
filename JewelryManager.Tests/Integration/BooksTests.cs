@@ -47,6 +47,26 @@ public class BooksTests(PostgresFixture pg)
     // ── Typed expenses and suppliers ──────────────────────────────────────────
 
     [Fact]
+    public async Task AnOldSupplier_GoesToTheBottom_AndComesBackByItself_WhenSheBuysFromItAgain()
+    {
+        var b = pg.BusinessN;
+        var first = await With(b, h => h.Intake.CreateManualAsync(new SaveExpenseDto(D(2032, 1, 5), 90, "קופסאות", SupplierName: "ספק קופסאות ישן")));
+        var supplierId = first.Expense!.SupplierId!.Value;
+        await With(b, h => h.Intake.CreateManualAsync(new SaveExpenseDto(D(2032, 1, 6), 40, "חוט", SupplierName: "ספק חוטים פעיל")));
+
+        await With(b, h => h.Suppliers.ArchiveAsync(supplierId, true));
+        var list = await With(b, h => h.Suppliers.ListAsync());
+        Assert.True(list.Single(s => s.Id == supplierId).IsArchived);
+        Assert.Equal(supplierId, list[^1].Id);
+
+        // A new expense under its name brings it back, with nothing lost.
+        await With(b, h => h.Intake.CreateManualAsync(new SaveExpenseDto(D(2032, 3, 1), 120, "קופסאות", SupplierName: "ספק קופסאות ישן")));
+        var back = await With(b, h => h.Suppliers.GetAsync(supplierId));
+        Assert.False(back.IsArchived);
+        Assert.Equal(2, back.ExpenseCount);
+    }
+
+    [Fact]
     public async Task ATypedExpense_TwiceForTheSamePayment_IsCaught_UnlessSheSaysItIsAnotherOne()
     {
         var b = pg.BusinessO;

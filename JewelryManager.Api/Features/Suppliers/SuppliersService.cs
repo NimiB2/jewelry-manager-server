@@ -33,12 +33,12 @@ public class SuppliersService(AppDbContext db, CurrentUserAccessor tenant)
                 return new SupplierResponse(
                     s.Id, s.Name, s.TaxId, s.DefaultCategoryId,
                     s.DefaultCategoryId is { } c ? categories.GetValueOrDefault(c) : null,
-                    s.ReceiptExpected, s.IgnoreCharges, s.IsProvisional,
+                    s.ReceiptExpected, s.IgnoreCharges, s.IsProvisional, s.IsArchived,
                     stat?.Count ?? 0, stat?.Total ?? 0, stat?.Last,
                     aliases.Where(a => a.SupplierId == s.Id && !string.Equals(a.Text, s.Name, StringComparison.OrdinalIgnoreCase))
                         .Select(a => a.Text).OrderBy(t => t).ToList());
             })
-            .OrderByDescending(s => s.IsProvisional).ThenByDescending(s => s.ExpenseCount).ThenBy(s => s.Name)
+            .OrderBy(s => s.IsArchived).ThenByDescending(s => s.IsProvisional).ThenByDescending(s => s.ExpenseCount).ThenBy(s => s.Name)
             .ToList();
     }
 
@@ -75,6 +75,15 @@ public class SuppliersService(AppDbContext db, CurrentUserAccessor tenant)
         AddAliasRow(supplier, name, AliasSource.Manual, await KnownKeysAsync());
         await SaveAsync();
         return await GetAsync(id);
+    }
+
+    /// <summary>Moves a supplier to the old ones, or back. Nothing about it is deleted.</summary>
+    public async Task ArchiveAsync(Guid id, bool archived)
+    {
+        var supplier = await FindAsync(id, tracking: true);
+        supplier.IsArchived = archived;
+        if (archived) supplier.IsProvisional = false;
+        await db.SaveChangesAsync();
     }
 
     /// <summary>She confirms a supplier that was created by itself from a new name.</summary>
@@ -209,6 +218,7 @@ public class SuppliersService(AppDbContext db, CurrentUserAccessor tenant)
             var byTax = await db.Suppliers.FirstOrDefaultAsync(s => s.BusinessId == businessId && s.TaxId == cleanTax);
             if (byTax is not null)
             {
+                byTax.IsArchived = false;
                 if (key.Length > 0) AddAliasRow(byTax, name!.Trim(), source, await KnownKeysAsync());
                 return (byTax, false);
             }
@@ -219,6 +229,8 @@ public class SuppliersService(AppDbContext db, CurrentUserAccessor tenant)
         var known = await FindByKeyAsync(key);
         if (known is not null)
         {
+            // Buying from an old supplier again brings it back to the list.
+            known.IsArchived = false;
             if (cleanTax is not null && known.TaxId is null && !await TaxIdTakenAsync(cleanTax)) known.TaxId = cleanTax;
             return (known, false);
         }

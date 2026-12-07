@@ -2176,6 +2176,9 @@ namespace JewelryManager.Api.Migrations
                     b.Property<bool>("IgnoreCharges")
                         .HasColumnType("boolean");
 
+                    b.Property<bool>("IsArchived")
+                        .HasColumnType("boolean");
+
                     b.Property<bool>("IsProvisional")
                         .HasColumnType("boolean");
 

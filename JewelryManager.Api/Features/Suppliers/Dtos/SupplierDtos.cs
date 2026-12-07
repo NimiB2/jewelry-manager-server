@@ -11,6 +11,8 @@ public record SaveSupplierDto(
 
 public record MergeSuppliersDto([Required] Guid TargetId, [Required, MinLength(1)] List<Guid> SourceIds);
 
+public record ArchiveSupplierDto(bool Archived);
+
 public record MarkDifferentDto([Required, MinLength(2)] List<Guid> Ids);
 
 public record AddAliasDto([Required, MaxLength(300)] string Text);
@@ -24,6 +26,7 @@ public record SupplierResponse(
     bool ReceiptExpected,
     bool IgnoreCharges,
     bool IsProvisional,
+    bool IsArchived,
     int ExpenseCount,
     decimal ExpenseTotal,
     DateOnly? LastExpenseDate,

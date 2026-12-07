@@ -26,6 +26,10 @@ public class Supplier
     // Created by itself from a name nobody had seen; waits in the inbox for her to confirm or merge it.
     public bool IsProvisional { get; set; }
 
+    // An old supplier she no longer buys from: kept (its expenses and spellings stay), only moved out of the
+    // way in her lists. A new expense of it brings it back by itself.
+    public bool IsArchived { get; set; }
+
     public DateTime CreatedAt { get; set; }
 }
 
