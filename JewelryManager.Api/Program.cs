@@ -98,6 +98,7 @@ builder.Services.AddScoped<JewelryManager.Api.Features.Payments.OrderPaymentsSer
 builder.Services.AddScoped<JewelryManager.Api.Features.Books.BooksService>();
 builder.Services.AddScoped<JewelryManager.Api.Features.Books.InboxService>();
 builder.Services.AddScoped<JewelryManager.Api.Features.Books.TidyService>();
+builder.Services.AddScoped<JewelryManager.Api.Features.Books.FreshStartService>();
 builder.Services.AddScoped<JewelryManager.Api.Features.Books.AccountantExportService>();
 builder.Services.AddScoped<JewelryManager.Api.Features.Books.LegacyBooksImporter>();
 builder.Services.AddScoped<JewelryManager.Api.Features.Books.BooksMaintenanceService>();

@@ -7,7 +7,7 @@ namespace JewelryManager.Api.Features.Books;
 [ApiController]
 [Route("books")]
 public class BooksController(
-    BooksService books, InboxService inbox, AccountantExportService export, BooksMaintenanceService maintenance, TidyService tidy) : ControllerBase
+    BooksService books, InboxService inbox, AccountantExportService export, BooksMaintenanceService maintenance, TidyService tidy, FreshStartService fresh) : ControllerBase
 {
     /// <param name="month">Like 2026-12.</param>
     [HttpGet("month/{month}")]
@@ -88,6 +88,13 @@ public class BooksController(
     /// <summary>What the tidy-up of all the books would do. Changes nothing.</summary>
     [HttpGet("tidy")]
     public Task<TidyPreviewResponse> Tidy() => tidy.PreviewAsync();
+
+    /// <summary>What a clean start of the expenses would keep and remove. Changes nothing.</summary>
+    [HttpGet("fresh-start")]
+    public Task<FreshStartPreviewResponse> FreshStart() => fresh.PreviewAsync();
+
+    [HttpPost("fresh-start/apply")]
+    public Task<FreshStartPreviewResponse> ApplyFreshStart() => fresh.ApplyAsync();
 
     [HttpPost("tidy/apply")]
     public Task<TidyResultResponse> ApplyTidy() => tidy.ApplyAsync();

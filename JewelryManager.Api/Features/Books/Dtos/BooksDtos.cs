@@ -61,7 +61,7 @@ public record SalaryOrder(Guid OrderId, int Number, string? Customer, decimal Ho
 
 public record EarningsCompare(decimal Sales, decimal Salary, decimal ProfitBeforeSalary);
 
-public record SoldOrder(Guid IncomeId, Guid? OrderId, int? OrderNumber, string Description, DateOnly Date, decimal Amount, decimal Received);
+public record SoldOrder(Guid IncomeId, Guid? OrderId, int? OrderNumber, string? Customer, string Description, DateOnly Date, decimal Amount, decimal Received);
 
 public record MonthResponse(
     string Month,
@@ -185,6 +185,9 @@ public record TidyActions(
 public record TidyResultResponse(
     int CategoriesFilled, int SuppliersLearned, int ChargesLinked, int Merged, int ExpensesFromCharges, int ChargesIgnored, int Skipped,
     int LeftAsQuestions);
+
+/// <summary>What a clean start keeps and removes. LastRun: when it was last done, if ever.</summary>
+public record FreshStartPreviewResponse(int ExpensesKept, int ExpensesRemoved, int ChargesRemoved, int Receipts, DateTime? LastRun);
 
 // ── Settings of the books ──
 

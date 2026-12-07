@@ -77,12 +77,14 @@ public class BooksService(
         var orderIds = incomes.Where(i => i.OrderId != null).Select(i => i.OrderId!.Value).ToList();
         var material = await MaterialAsync(orderIds, buckets.First(b => b.Bucket == CostBucket.OrderCosts));
 
-        var numbers = await db.Orders.AsNoTracking().Where(o => orderIds.Contains(o.Id)).ToDictionaryAsync(o => o.Id, o => o.Number);
+        var orders = await db.Orders.AsNoTracking().Where(o => o.BusinessId == businessId && orderIds.Contains(o.Id))
+            .ToDictionaryAsync(o => o.Id, o => new { o.Number, o.Customer });
         var receivedByOrder = (await db.OrderPayments.AsNoTracking()
                 .Where(p => p.BusinessId == businessId && p.OrderId != null && orderIds.Contains(p.OrderId.Value)).ToListAsync())
             .GroupBy(p => p.OrderId!.Value).ToDictionary(g => g.Key, g => OrderPaymentsService.Net(g));
         var soldOrders = incomes.OrderByDescending(i => i.Date)
-            .Select(i => new SoldOrder(i.Id, i.OrderId, i.OrderId is { } o ? numbers.GetValueOrDefault(o) : null, i.Description, i.Date, i.Amount,
+            .Select(i => new SoldOrder(i.Id, i.OrderId, i.OrderId is { } o && orders.TryGetValue(o, out var order) ? order.Number : null,
+                i.OrderId is { } c && orders.TryGetValue(c, out var of) ? of.Customer : null, i.Description, i.Date, i.Amount,
                 i.OrderId is { } id ? receivedByOrder.GetValueOrDefault(id) : i.Amount))
             .ToList();
 

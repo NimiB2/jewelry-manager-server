@@ -206,6 +206,45 @@ public class BooksTests(PostgresFixture pg)
 
     // ── Bank and card charges ─────────────────────────────────────────────────
 
+    [Fact]
+    public async Task AFreshStart_KeepsOnlyExpensesWithAReceipt_AndRemovesEveryBankLine()
+    {
+        var b = pg.BusinessE;
+        var storage = TempStorage();
+        var reader = new FakeReader(new InvoiceSuggestion(340, D(2035, 2, 3), "ספק שקיות לדוגמה", "שקיות", null, 52, "77", null, "ILS"));
+        var withReceipt = await With(b, h => h.Intake.FromUploadAsync("bag.pdf", 3, File("bag"), DocumentSource.App), reader, storage);
+        var typed = await With(b, h => h.Intake.CreateManualAsync(new SaveExpenseDto(D(2035, 2, 8), 90, "משהו מהבנק", SupplierName: "ספק שקיות לדוגמה")));
+        var line = await AddLineAsync(b, D(2035, 2, 4), 340, "ספק שקיות לדוגמה");
+        await With(b, h => h.Expenses.LinkChargeAsync(withReceipt.Expense!.Id, line, null));
+        await With(b, h => h.Books.AddDrawAsync(new SaveDrawDto(D(2035, 2, 20), 3000)));
+
+        var before = await With(b, h => new FreshStartService(h.Db, h.Tenant).PreviewAsync());
+        Assert.Equal(1, before.ExpensesKept);
+        Assert.Equal(1, before.ExpensesRemoved);
+
+        var after = await With(b, h => new FreshStartService(h.Db, h.Tenant).ApplyAsync());
+        Assert.Equal(1, after.ExpensesKept);
+        Assert.Equal(0, after.ExpensesRemoved);
+        Assert.Equal(0, after.ChargesRemoved);
+        Assert.NotNull(after.LastRun);
+
+        var kept = await With(b, h => h.Expenses.GetAsync(withReceipt.Expense!.Id));
+        Assert.Single(kept.Documents);
+        Assert.Empty(kept.Charges);
+        await Assert.ThrowsAsync<NotFoundException>(() => With(b, h => h.Expenses.GetAsync(typed.Expense!.Id)));
+        Assert.Single(await With(b, h => h.Books.DrawsAsync(D(2035, 2, 1), D(2035, 2, 28))));
+    }
+
+    [Fact]
+    public async Task ARecurringPayment_IsKnownByItsName_EvenWhenTheAmountChanged()
+    {
+        var b = pg.BusinessY;
+        await With(b, h => h.Recurring.CreateAsync(new SaveRecurringChargeDto("ביטוח לאומי לדוגמה", 500, 1, 15, D(2036, 1, 1), NoReceiptNeeded: true)));
+        var line = await AddLineAsync(b, D(2036, 3, 15), 780, "ביטוח לאומי לדוגמה", source: StatementSource.Bank);
+        Assert.Equal(1, await With(b, h => h.Intake.ProcessChargesAsync([line])));
+        Assert.Equal(OccurrenceState.Arrived, Assert.Single(await With(b, h => h.Recurring.MonthAsync("2036-03"))).State);
+    }
+
     private async Task<Guid> AddLineAsync(Guid business, DateOnly date, decimal amount, string payee, int? installment = null, int? installments = null, StatementSource source = StatementSource.Card)
     {
         await using var db = pg.NewDb();

@@ -303,16 +303,19 @@ public class ExpenseIntakeService(
 
     private async Task<bool> CreateFromExpectedChargeAsync(StatementLine line, Supplier? supplier, List<ExpectedCharge> charges)
     {
+        if (SupplierNames.IsGenericPayee(line.Description)) return false;
         var lineKey = SupplierNames.Key(line.Description);
-        var matches = charges
+        var byName = charges
             .Where(c => !c.PaidOutsideBank
-                && (supplier is not null ? c.SupplierId == supplier.Id : SupplierNames.Overlap(lineKey, SupplierNames.Key(c.Description)))
-                && BankMatching.AmountsFit(c.Amount, line.Amount, c.TolerancePercent)
+                && ((supplier is not null && c.SupplierId == supplier.Id) || SupplierNames.Overlap(lineKey, SupplierNames.Key(c.Description)))
                 && ExpectedChargeSchedule.OccurrenceNear(c, line.Date) is not null)
             .ToList();
-        if (matches.Count != 1) return false;
+        var byAmount = byName.Where(c => BankMatching.AmountsFit(c.Amount, line.Amount, c.TolerancePercent)).ToList();
+        // The name is the proof (national insurance, tax advances): an amount that changed still is the same
+        // recurring payment, as long as only one of her recurring payments carries that name.
+        var charge = byAmount.Count == 1 ? byAmount[0] : byAmount.Count == 0 && byName.Count == 1 ? byName[0] : null;
+        if (charge is null) return false;
 
-        var charge = matches[0];
         var due = ExpectedChargeSchedule.OccurrenceNear(charge, line.Date)!.Value;
         var businessId = tenant.GetBusinessId();
         if (await db.Expenses.AnyAsync(e => e.BusinessId == businessId && e.ExpectedChargeId == charge.Id
