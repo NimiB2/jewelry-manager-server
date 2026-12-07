@@ -22,6 +22,22 @@ public static class SupplierNames
     public static bool Overlap(string a, string b) =>
         a.Length >= 3 && b.Length >= 3 && (a.Contains(b, StringComparison.Ordinal) || b.Contains(a, StringComparison.Ordinal));
 
+    // Payment apps and plain transfers: the bank shows the app, not who was paid.
+    private static readonly string[] PaymentApps = ["bit", "ביט", "paybox", "פייבוקס", "פייבקס"];
+
+    /// <summary>
+    /// A payee text that says how the money was sent (BIT, PayBox, a transfer) and not to whom. It is never a
+    /// supplier's spelling, so such a charge is matched by amount and date only.
+    /// </summary>
+    public static bool IsGenericPayee(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return false;
+        var lower = text.ToLowerInvariant();
+        if (lower.Contains("העברה")) return true;
+        return Regex.Split(lower, @"[^\p{L}\p{N}]+").Any(word => PaymentApps.Any(app =>
+            word == app || (word.Length == app.Length + 1 && word.EndsWith(app, StringComparison.Ordinal) && "בלמו".Contains(word[0]))));
+    }
+
     /// <summary>Digits only: a tax id is written with dashes or spaces on some invoices.</summary>
     public static string? TaxId(string? text)
     {

@@ -248,6 +248,7 @@ public class SuppliersService(AppDbContext db, CurrentUserAccessor tenant)
     /// <summary>The supplier of a bank line's payee text, by alias, never creating one (bank text is too noisy).</summary>
     public async Task<Supplier?> MatchPayeeAsync(string payee)
     {
+        if (SupplierNames.IsGenericPayee(payee)) return null;
         var key = SupplierNames.Key(payee);
         if (key.Length < 3) return null;
 
@@ -261,8 +262,12 @@ public class SuppliersService(AppDbContext db, CurrentUserAccessor tenant)
     }
 
     /// <summary>Remembers that a bank payee text means this supplier, so the next charge is recognised.</summary>
-    public async Task LearnPayeeAsync(Supplier supplier, string payee) =>
+    public async Task LearnPayeeAsync(Supplier supplier, string payee)
+    {
+        // "BIT" paid this supplier today and another tomorrow: it is never learned as anyone's name.
+        if (SupplierNames.IsGenericPayee(payee)) return;
         AddAliasRow(supplier, payee.Trim(), AliasSource.Bank, await KnownKeysAsync());
+    }
 
     // ── helpers ──
 

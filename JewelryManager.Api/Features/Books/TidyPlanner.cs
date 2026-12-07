@@ -6,8 +6,11 @@ public record TidyExpense(
     Guid Id, DateOnly Date, decimal Amount, Guid? SupplierId, Guid? CategoryId,
     bool PaidOutsideBank, bool NoReceiptNeeded, bool HasReceipt, bool HasCharge, Guid? PossibleDuplicateOfId);
 
-/// <summary>An open bank or card charge, with the supplier its payee text already belongs to (never a new one).</summary>
-public record TidyCharge(Guid Id, DateOnly Date, decimal Amount, Guid? SupplierId);
+/// <summary>
+/// An open bank or card charge, with the supplier its payee text already belongs to (never a new one). Generic:
+/// the payee is a payment app or a transfer (BIT, PayBox), so it says nothing about who was paid.
+/// </summary>
+public record TidyCharge(Guid Id, DateOnly Date, decimal Amount, Guid? SupplierId, bool Generic = false);
 
 public record TidySupplier(Guid Id, Guid? DefaultCategoryId, bool ReceiptExpected, bool IgnoreCharges, bool IsProvisional);
 
@@ -23,6 +26,8 @@ public record TidyPlan(
     List<(Guid SupplierId, Guid CategoryId)> SupplierDefaults,
     // An open charge joins the one expense it pays.
     List<(Guid ChargeId, Guid ExpenseId)> ChargeLinks,
+    // A BIT or PayBox charge joins the one expense of exactly its amount, a few days apart, that no other such charge fits.
+    List<(Guid ChargeId, Guid ExpenseId)> TransferLinks,
     // The same payment written twice (once from the receipt, once from the bank): the bank copy joins the receipt one.
     List<(Guid RemoveId, Guid KeepId)> Merges,
     // A charge of a known supplier with no expense at all becomes one (waiting for its receipt).
@@ -47,6 +52,9 @@ public static class TidyPlanner
     // Around a charge with no expense, an expense of the same supplier this close in amount may still be its
     // payment (a foreign currency, a price change): then a new expense is not made, she is asked instead.
     private const decimal NearAmountPercent = 5;
+
+    // A transfer by app is paid on the day of the purchase or close to it; the receipt carries that day.
+    public const int TransferDays = 7;
 
     public static TidyPlan Plan(TidyInput input)
     {
@@ -79,7 +87,7 @@ public static class TidyPlanner
         var unknown = 0;
         var candidates = new Dictionary<Guid, List<TidyExpense>>();
         var waiting = input.Expenses.Where(e => !e.HasCharge && !e.PaidOutsideBank && e.SupplierId is not null).ToList();
-        foreach (var charge in input.Charges)
+        foreach (var charge in input.Charges.Where(c => !c.Generic))
         {
             if (charge.SupplierId is not { } supplierId) { unknown++; continue; }
             if (suppliers.TryGetValue(supplierId, out var s) && s.IgnoreCharges) { ignored.Add(charge.Id); continue; }
@@ -92,6 +100,19 @@ public static class TidyPlanner
             .Where(c => c.Value.Count == 1 && wanted[c.Value[0].Id] == 1)
             .Select(c => (c.Key, c.Value[0].Id)).ToList();
         var linkedExpenses = links.Select(l => l.Item2).ToHashSet();
+
+        // 2b. BIT and PayBox: no name to go by, so only an exact amount a few days apart, one to one.
+        var generic = input.Charges.Where(c => c.Generic).ToList();
+        var transferFits = generic.ToDictionary(c => c.Id, c => waiting
+            .Where(e => !linkedExpenses.Contains(e.Id) && BankMatching.AmountsFit(e.Amount, c.Amount)
+                && Math.Abs(e.Date.DayNumber - c.Date.DayNumber) <= TransferDays)
+            .ToList());
+        var transferWanted = transferFits.Values.SelectMany(f => f).GroupBy(e => e.Id).ToDictionary(g => g.Key, g => g.Count());
+        var transfers = transferFits
+            .Where(f => f.Value.Count == 1 && transferWanted[f.Value[0].Id] == 1)
+            .Select(f => (f.Key, f.Value[0].Id)).ToList();
+        foreach (var t in transfers) linkedExpenses.Add(t.Item2);
+        var transferLeft = generic.Count - transfers.Count;
 
         // 3. A charge of a known supplier that no expense explains: it becomes the expense, unless something
         //    near it might be its payment after all.
@@ -124,6 +145,6 @@ public static class TidyPlanner
             merges.Add((bank.Id, twins[0].Id));
         }
 
-        return new TidyPlan(fills, learned, links, merges, fromCharges, ignored, unknown, ambiguous);
+        return new TidyPlan(fills, learned, links, transfers, merges, fromCharges, ignored, unknown + transferLeft, ambiguous);
     }
 }

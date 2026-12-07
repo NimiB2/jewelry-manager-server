@@ -309,9 +309,11 @@ public class BooksService(
         {
             var open = await db.StatementLines
                 .Where(l => l.BusinessId == businessId && l.Status == StatementLineStatus.Pending && l.Amount == amount
-                    && l.Date >= dto.Date.AddDays(-31) && l.Date <= dto.Date.AddDays(31))
+                    && l.Source == StatementSource.Bank && l.Date >= dto.Date.AddDays(-31) && l.Date <= dto.Date.AddDays(31))
                 .ToListAsync();
-            var line = open.Where(l => BankMatching.DatesFit(dto.Date, l.Date)).OrderBy(l => Math.Abs(l.Date.DayNumber - dto.Date.DayNumber)).FirstOrDefault();
+            // A salary leaves by bank transfer; taken only when exactly one transfer fits.
+            var fits = open.Where(l => BankMatching.DatesFit(dto.Date, l.Date)).ToList();
+            var line = fits.Count == 1 ? fits[0] : null;
             if (line is not null)
             {
                 line.Status = StatementLineStatus.Ignored;

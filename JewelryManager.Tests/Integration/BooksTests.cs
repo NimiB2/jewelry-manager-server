@@ -94,7 +94,7 @@ public class BooksTests(PostgresFixture pg)
         Assert.True(draws[0].FromBank);
 
         // The other way round: the transfer is already in, and the button takes it instead of adding one.
-        await AddLineAsync(b, D(2033, 3, 5), 2500, "העברה לחשבון פרטי");
+        await AddLineAsync(b, D(2033, 3, 5), 2500, "העברה לחשבון פרטי", source: StatementSource.Bank);
         await With(b, h => h.Books.AddDrawAsync(new SaveDrawDto(D(2033, 3, 6), 2500)));
         var march = await With(b, h => h.Books.DrawsAsync(D(2033, 3, 1), D(2033, 3, 31)));
         Assert.Single(march);
@@ -206,17 +206,17 @@ public class BooksTests(PostgresFixture pg)
 
     // ── Bank and card charges ─────────────────────────────────────────────────
 
-    private async Task<Guid> AddLineAsync(Guid business, DateOnly date, decimal amount, string payee, int? installment = null, int? installments = null)
+    private async Task<Guid> AddLineAsync(Guid business, DateOnly date, decimal amount, string payee, int? installment = null, int? installments = null, StatementSource source = StatementSource.Card)
     {
         await using var db = pg.NewDb();
         var file = new StatementFile
         {
-            Id = Guid.NewGuid(), BusinessId = business, Source = StatementSource.Card, FileName = "t.csv",
+            Id = Guid.NewGuid(), BusinessId = business, Source = source, FileName = "t.csv",
             FileHash = Guid.NewGuid().ToString("N"), UploadedAt = DateTime.UtcNow,
         };
         var line = new StatementLine
         {
-            Id = Guid.NewGuid(), BusinessId = business, FileId = file.Id, Source = StatementSource.Card, Date = date,
+            Id = Guid.NewGuid(), BusinessId = business, FileId = file.Id, Source = source, Date = date,
             Amount = amount, Description = payee, Fingerprint = Guid.NewGuid().ToString("N"), Status = StatementLineStatus.Pending,
             InstallmentNumber = installment, InstallmentTotal = installments,
             CreatedAt = DateTime.UtcNow,

@@ -42,7 +42,11 @@ public class InboxService(
         var waiting = await WaitingForChargeAsync(businessId, windowStart);
         foreach (var line in recent)
         {
-            var candidates = waiting.Where(e => BankMatching.DatesFit(e.Date, line.Date) && BankMatching.AmountsFit(e.Amount, line.Amount, 5)).Take(3).ToList();
+            // The exact amount first; a near one (a price change, a foreign currency) only when nothing is exact.
+            var sameMonth = waiting.Where(e => BankMatching.DatesFit(e.Date, line.Date)).ToList();
+            var exact = sameMonth.Where(e => BankMatching.AmountsFit(e.Amount, line.Amount)).ToList();
+            var candidates = (exact.Count > 0 ? exact : sameMonth.Where(e => BankMatching.AmountsFit(e.Amount, line.Amount, 5)))
+                .OrderBy(e => Math.Abs(e.Date.DayNumber - line.Date.DayNumber)).Take(3).ToList();
             candidates.AddRange((await PartlyPaidOfPayeeAsync(businessId, line)).Where(e => candidates.All(c => c.Id != e.Id)).Take(3));
             items.Add(new InboxItem(InboxKind.Charge, $"charge:{line.Id}", line.Description, line.Source == StatementSource.Card ? "כרטיס אשראי" : "בנק",
                 line.Amount, line.Date, line.Id, null, null, null, null, null, null,

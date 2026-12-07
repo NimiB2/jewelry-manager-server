@@ -178,7 +178,7 @@ public record TidyPreviewResponse(List<TidyYear> Years, int ProvisionalSuppliers
 public record TidyYear(int Year, int Expenses, int NoCategory, int NoSupplier, int MissingReceipt, int NoCharge, int OpenCharges);
 
 public record TidyActions(
-    int CategoryFills, int SupplierDefaults, int ChargeLinks, int Merges, int ExpensesFromCharges, int IgnoredCharges,
+    int CategoryFills, int SupplierDefaults, int ChargeLinks, int TransferLinks, int Merges, int ExpensesFromCharges, int IgnoredCharges,
     int ChargesUnknownPayee, int ChargesAmbiguous);
 
 /// <summary>What the tidy-up did, and how many charges are left as questions.</summary>

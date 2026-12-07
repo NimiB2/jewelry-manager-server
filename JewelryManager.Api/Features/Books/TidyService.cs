@@ -42,7 +42,7 @@ public class TidyService(AppDbContext db, CurrentUserAccessor tenant, ExpensesSe
         }
 
         var linked = 0;
-        foreach (var (chargeId, expenseId) in plan.ChargeLinks)
+        foreach (var (chargeId, expenseId) in plan.ChargeLinks.Concat(plan.TransferLinks))
             if (await Try(() => expenses.LinkChargeAsync(expenseId, chargeId, null))) linked++;
 
         var merged = 0;
@@ -94,7 +94,7 @@ public class TidyService(AppDbContext db, CurrentUserAccessor tenant, ExpensesSe
             input.Suppliers.Count(s => s.IsProvisional),
             input.Expenses.Count(e => e.PossibleDuplicateOfId is not null),
             new TidyActions(
-                plan.CategoryFills.Count, plan.SupplierDefaults.Count, plan.ChargeLinks.Count, plan.Merges.Count,
+                plan.CategoryFills.Count, plan.SupplierDefaults.Count, plan.ChargeLinks.Count, plan.TransferLinks.Count, plan.Merges.Count,
                 plan.ExpensesFromCharges.Count, plan.IgnoredCharges.Count, plan.ChargesUnknownPayee, plan.ChargesAmbiguous));
     }
 
@@ -117,7 +117,7 @@ public class TidyService(AppDbContext db, CurrentUserAccessor tenant, ExpensesSe
         var charges = (await db.StatementLines.AsNoTracking()
                 .Where(l => l.BusinessId == businessId && l.Status == StatementLineStatus.Pending && l.Amount > 0)
                 .ToListAsync())
-            .Select(l => new TidyCharge(l.Id, l.Date, l.Amount, payees(l.Description)))
+            .Select(l => new TidyCharge(l.Id, l.Date, l.Amount, payees(l.Description), SupplierNames.IsGenericPayee(l.Description)))
             .ToList();
 
         var vatCategories = (await db.CostCategories.AsNoTracking().Where(c => c.BusinessId == businessId && c.IsVatPayment).Select(c => c.Id).ToListAsync()).ToHashSet();
@@ -136,6 +136,7 @@ public class TidyService(AppDbContext db, CurrentUserAccessor tenant, ExpensesSe
 
         return payee =>
         {
+            if (SupplierNames.IsGenericPayee(payee)) return null;
             var key = SupplierNames.Key(payee);
             if (key.Length < 3) return null;
             if (exact.TryGetValue(key, out var id)) return id;

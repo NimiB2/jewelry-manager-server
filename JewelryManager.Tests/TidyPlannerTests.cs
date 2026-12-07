@@ -105,4 +105,26 @@ public class TidyPlannerTests
         var plan = Plan([fromReceipt, fromBank, E(Stones, 450, D(8, 25), receipt: true)], []);
         Assert.Empty(plan.Merges);
     }
+
+    [Theory]
+    [InlineData("העברה ב BIT בנה\"פ", true)]
+    [InlineData("PAYBOX ", true)]
+    [InlineData("תשלום בביט", true)]
+    [InlineData("ספק חוטים לדוגמה", false)]
+    [InlineData("BITUACH LEUMI", false)]
+    public void PaymentApps_AreNeverASupplierName(string payee, bool generic) =>
+        Assert.Equal(generic, SupplierNames.IsGenericPayee(payee));
+
+    [Fact]
+    public void ABitTransfer_JoinsTheOneExpenseOfItsExactAmount_AFewDaysApart()
+    {
+        var receipt = E(Stones, 958, D(9, 12), receipt: true);
+        var transfer = new TidyCharge(Guid.NewGuid(), D(9, 14), 958, null, Generic: true);
+        Assert.Contains((transfer.Id, receipt.Id), Plan([receipt, E(Software, 958, D(9, 28), receipt: true)], [transfer]).TransferLinks);
+
+        // Two expenses of 958 on the same days: which one did BIT pay? She is asked.
+        var plan = Plan([receipt, E(Software, 958, D(9, 12), receipt: true)], [transfer]);
+        Assert.Empty(plan.TransferLinks);
+        Assert.Equal(1, plan.ChargesUnknownPayee);
+    }
 }
