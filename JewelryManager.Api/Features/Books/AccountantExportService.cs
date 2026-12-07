@@ -146,6 +146,7 @@ public class AccountantExportService(AppDbContext db, CurrentUserAccessor tenant
         CostBucket.Operations => "ניהול העסק",
         CostBucket.Marketing => "שיווק וקידום",
         CostBucket.Authorities => "רשויות",
+        CostBucket.Equipment => "ציוד והשקעות",
         _ => "",
     };
 

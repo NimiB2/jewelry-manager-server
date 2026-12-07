@@ -160,7 +160,7 @@ public class BooksService(
         return new EarningsResponse(
             month is { } p ? $"{year:0000}-{p:00}" : $"{year:0000}", from, to,
             current.Salary.Amount, current.Salary.Hours, current.Salary.Rate, lines,
-            current.Sales, current.Vat, current.OrderCosts, current.Operations, current.Marketing,
+            current.Sales, current.Vat, current.OrderCosts, current.Operations, current.Marketing, current.Equipment,
             current.Before, current.TaxAdvances, Math.Round(current.Before - current.TaxAdvances - current.Salary.Amount, 2),
             current.Salary.Hours > 0 ? Math.Round((current.Sales - current.Vat) / current.Salary.Hours, 2) : null,
             previous.Sales == 0 && previous.Salary.Amount == 0 ? null : new EarningsCompare(previous.Sales, previous.Salary.Amount, previous.Before));
@@ -168,7 +168,7 @@ public class BooksService(
 
     private sealed record Earned(
         List<Income> Incomes, decimal Sales, decimal Vat, decimal OrderCosts, decimal Operations, decimal Marketing,
-        decimal Before, decimal TaxAdvances, HoursSalary Salary);
+        decimal Equipment, decimal Before, decimal TaxAdvances, HoursSalary Salary);
 
     private async Task<Earned> EarnedAsync(Guid businessId, DateOnly from, DateOnly to)
     {
@@ -185,11 +185,12 @@ public class BooksService(
         var orderCosts = Math.Round(expenses.Where(e => BucketOf(e) == CostBucket.OrderCosts).Sum(Net), 2);
         var operations = Math.Round(expenses.Where(e => BucketOf(e) == CostBucket.Operations).Sum(Net), 2);
         var marketing = Math.Round(expenses.Where(e => BucketOf(e) == CostBucket.Marketing).Sum(Net), 2);
+        var equipment = Math.Round(expenses.Where(e => BucketOf(e) == CostBucket.Equipment).Sum(Net), 2);
         bool IsVatPayment(Expense e) => e.CategoryId is { } c && categories.TryGetValue(c, out var cat) && cat.IsVatPayment;
         var taxes = Math.Round(expenses.Where(e => BucketOf(e) == CostBucket.Authorities && !IsVatPayment(e)).Sum(e => e.Amount), 2);
         var salary = await HoursSalaryAsync(businessId, incomes);
-        return new Earned(incomes, sales, vat, orderCosts, operations, marketing,
-            Math.Round(sales - vat - orderCosts - operations - marketing, 2), taxes, salary);
+        return new Earned(incomes, sales, vat, orderCosts, operations, marketing, equipment,
+            Math.Round(sales - vat - orderCosts - operations - marketing - equipment, 2), taxes, salary);
     }
 
     // The same salary the analysis shows: work hours of the month's orders times the rate each was priced with.
@@ -295,11 +296,46 @@ public class BooksService(
             .ToListAsync();
     }
 
+    /// <summary>
+    /// A salary she took. The same money is often told twice (by the button and by the bank transfer), so a
+    /// typed draw takes an open transfer of the same amount, and a transfer joins a typed draw that has none.
+    /// </summary>
     public async Task<DrawResponse> AddDrawAsync(SaveDrawDto dto, Guid? lineId = null)
     {
+        var businessId = tenant.GetBusinessId();
+        var amount = Math.Round(dto.Amount, 2);
+        if (lineId is null)
+        {
+            var open = await db.StatementLines
+                .Where(l => l.BusinessId == businessId && l.Status == StatementLineStatus.Pending && l.Amount == amount
+                    && l.Date >= dto.Date.AddDays(-31) && l.Date <= dto.Date.AddDays(31))
+                .ToListAsync();
+            var line = open.Where(l => BankMatching.DatesFit(dto.Date, l.Date)).OrderBy(l => Math.Abs(l.Date.DayNumber - dto.Date.DayNumber)).FirstOrDefault();
+            if (line is not null)
+            {
+                line.Status = StatementLineStatus.Ignored;
+                lineId = line.Id;
+            }
+        }
+        else
+        {
+            var lineDate = dto.Date;
+            var typed = await db.OwnerDraws
+                .Where(d => d.BusinessId == businessId && d.StatementLineId == null && d.Amount == amount
+                    && d.Date >= lineDate.AddDays(-31) && d.Date <= lineDate.AddDays(31))
+                .ToListAsync();
+            var same = typed.Where(d => BankMatching.DatesFit(d.Date, lineDate)).OrderBy(d => Math.Abs(d.Date.DayNumber - lineDate.DayNumber)).FirstOrDefault();
+            if (same is not null)
+            {
+                same.StatementLineId = lineId;
+                await db.SaveChangesAsync();
+                return new DrawResponse(same.Id, same.Date, same.Amount, same.Note, true);
+            }
+        }
+
         var draw = new OwnerDraw
         {
-            Id = Guid.NewGuid(), BusinessId = tenant.GetBusinessId(), Date = dto.Date, Amount = Math.Round(dto.Amount, 2),
+            Id = Guid.NewGuid(), BusinessId = businessId, Date = dto.Date, Amount = amount,
             Note = string.IsNullOrWhiteSpace(dto.Note) ? null : dto.Note.Trim(), StatementLineId = lineId, CreatedAt = DateTime.UtcNow,
         };
         db.OwnerDraws.Add(draw);

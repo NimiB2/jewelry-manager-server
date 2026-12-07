@@ -47,6 +47,28 @@ public class BooksTests(PostgresFixture pg)
     // ── Typed expenses and suppliers ──────────────────────────────────────────
 
     [Fact]
+    public async Task ASalary_ToldByTheButtonAndByTheBank_IsCountedOnce()
+    {
+        var b = pg.BusinessK;
+        // The button first, then the transfer shows up in the bank and she marks it as her salary.
+        await With(b, h => h.Books.AddDrawAsync(new SaveDrawDto(D(2033, 2, 10), 4000)));
+        var line = await AddLineAsync(b, D(2033, 2, 11), 4000, "העברה לחשבון פרטי");
+        await With(b, h => h.Inbox.ChargeAsDrawAsync(line, h.Books));
+        var draws = await With(b, h => h.Books.DrawsAsync(D(2033, 2, 1), D(2033, 2, 28)));
+        Assert.Single(draws);
+        Assert.True(draws[0].FromBank);
+
+        // The other way round: the transfer is already in, and the button takes it instead of adding one.
+        await AddLineAsync(b, D(2033, 3, 5), 2500, "העברה לחשבון פרטי");
+        await With(b, h => h.Books.AddDrawAsync(new SaveDrawDto(D(2033, 3, 6), 2500)));
+        var march = await With(b, h => h.Books.DrawsAsync(D(2033, 3, 1), D(2033, 3, 31)));
+        Assert.Single(march);
+        Assert.True(march[0].FromBank);
+        var inbox = await With(b, h => h.Inbox.ListAsync());
+        Assert.DoesNotContain(inbox.Items, i => i.Kind == InboxKind.Charge && i.Amount == 2500);
+    }
+
+    [Fact]
     public async Task AnOldSupplier_GoesToTheBottom_AndComesBackByItself_WhenSheBuysFromItAgain()
     {
         var b = pg.BusinessN;

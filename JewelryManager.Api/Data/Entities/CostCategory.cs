@@ -1,6 +1,6 @@
 namespace JewelryManager.Api.Data.Entities;
 
-/// <summary>The four places money goes. Every category of hers belongs to exactly one of them.</summary>
+/// <summary>The places money goes. Every category of hers belongs to exactly one of them.</summary>
 public enum CostBucket
 {
     // Materials, casting, setting... what the orders themselves cost.
@@ -11,6 +11,9 @@ public enum CostBucket
     Marketing,
     // Tax advances, national insurance, VAT payments.
     Authorities,
+    // Tools and machines that last for years. The accountant spreads them over years (depreciation);
+    // on her screens they are money spent in the month they were paid.
+    Equipment,
 }
 
 /// <summary>One of her expense categories, and the bucket it counts under.</summary>
