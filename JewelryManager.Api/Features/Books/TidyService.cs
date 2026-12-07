@@ -2,16 +2,71 @@ using JewelryManager.Api.Auth;
 using JewelryManager.Api.Data;
 using JewelryManager.Api.Data.Entities;
 using JewelryManager.Api.Features.Books.Dtos;
+using JewelryManager.Api.Features.Expenses;
+using JewelryManager.Api.Features.Expenses.Dtos;
 using Microsoft.EntityFrameworkCore;
 
 namespace JewelryManager.Api.Features.Books;
 
 /// <summary>
-/// The tidy-up of all the books at once. For now it only looks: how messy they are, year by year, and what the
-/// tidy-up would do. Nothing is changed here.
+/// The tidy-up of all the books at once: first a look (how messy they are, year by year, and what it would do),
+/// then the doing, which works the plan out again from the books as they are at that moment. Running it twice
+/// does nothing the second time. Suppliers are never created and receipts are never removed.
 /// </summary>
-public class TidyService(AppDbContext db, CurrentUserAccessor tenant)
+public class TidyService(AppDbContext db, CurrentUserAccessor tenant, ExpensesService expenses, ExpenseIntakeService intake)
 {
+    public async Task<TidyResultResponse> ApplyAsync()
+    {
+        var businessId = tenant.GetBusinessId();
+        var plan = TidyPlanner.Plan(await ReadAsync());
+        var skipped = 0;
+
+        // Categories, in one save.
+        var learnedIds = plan.SupplierDefaults.Select(d => d.SupplierId).ToList();
+        foreach (var supplier in await db.Suppliers.Where(s => s.BusinessId == businessId && learnedIds.Contains(s.Id)).ToListAsync())
+            supplier.DefaultCategoryId = plan.SupplierDefaults.First(d => d.SupplierId == supplier.Id).CategoryId;
+        var fillIds = plan.CategoryFills.Select(f => f.ExpenseId).ToList();
+        foreach (var expense in await db.Expenses.Where(e => e.BusinessId == businessId && fillIds.Contains(e.Id) && e.CategoryId == null).ToListAsync())
+        {
+            expense.CategoryId = plan.CategoryFills.First(f => f.ExpenseId == expense.Id).CategoryId;
+            expense.UpdatedAt = DateTime.UtcNow;
+        }
+        await db.SaveChangesAsync();
+
+        // The rest one by one, through the same paths she uses, so each step keeps their rules. One that fails
+        // (the books changed meanwhile) is skipped and stays a question.
+        async Task<bool> Try(Func<Task> step)
+        {
+            try { await step(); return true; }
+            catch (Exception) { db.ChangeTracker.Clear(); skipped++; return false; }
+        }
+
+        var linked = 0;
+        foreach (var (chargeId, expenseId) in plan.ChargeLinks)
+            if (await Try(() => expenses.LinkChargeAsync(expenseId, chargeId, null))) linked++;
+
+        var merged = 0;
+        foreach (var (removeId, keepId) in plan.Merges)
+            if (await Try(() => expenses.MergeIntoAsync(removeId, keepId))) merged++;
+
+        var created = 0;
+        var receiptFree = (await db.Suppliers.AsNoTracking().Where(s => s.BusinessId == businessId && !s.ReceiptExpected).Select(s => s.Id).ToListAsync()).ToHashSet();
+        foreach (var (chargeId, supplierId) in plan.ExpensesFromCharges)
+        {
+            var line = await db.StatementLines.FirstOrDefaultAsync(l => l.Id == chargeId && l.BusinessId == businessId && l.Status == StatementLineStatus.Pending);
+            if (line is null) { skipped++; continue; }
+            if (await Try(() => intake.CreateFromChargeAsync(line, new SaveExpenseDto(line.Date, line.Amount, null, SupplierId: supplierId, NoReceiptNeeded: receiptFree.Contains(supplierId)))))
+                created++;
+        }
+
+        var ignored = await db.StatementLines
+            .Where(l => l.BusinessId == businessId && plan.IgnoredCharges.Contains(l.Id) && l.Status == StatementLineStatus.Pending)
+            .ExecuteUpdateAsync(s => s.SetProperty(l => l.Status, StatementLineStatus.Ignored));
+
+        return new TidyResultResponse(plan.CategoryFills.Count, plan.SupplierDefaults.Count, linked, merged, created, ignored, skipped,
+            plan.ChargesUnknownPayee + plan.ChargesAmbiguous);
+    }
+
     public async Task<TidyPreviewResponse> PreviewAsync()
     {
         var input = await ReadAsync();

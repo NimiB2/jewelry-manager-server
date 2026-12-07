@@ -54,7 +54,7 @@ public class BooksTests(PostgresFixture pg)
         await AddLineAsync(b, D(2034, 5, 4), 260, "ספק חרוזים לדוגמה");
         await AddLineAsync(b, D(2034, 5, 9), 75, "משהו שאף אחד לא מכיר");
 
-        var preview = await With(b, h => new TidyService(h.Db, h.Tenant).PreviewAsync());
+        var preview = await With(b, h => Tidy(h).PreviewAsync());
         var year = preview.Years.Single(y => y.Year == 2034);
         Assert.Equal(1, year.Expenses);
         Assert.Equal(1, year.NoCharge);
@@ -65,7 +65,21 @@ public class BooksTests(PostgresFixture pg)
         // Only a look: the charge is still open and the expense still has none.
         var again = await With(b, h => h.Expenses.GetAsync(typed.Expense!.Id));
         Assert.Empty(again.Charges);
+
+        // Doing it: the charge joins its expense, the unknown one stays a question, no supplier is added.
+        var suppliersBefore = (await With(b, h => h.Suppliers.ListAsync())).Count;
+        var done = await With(b, h => Tidy(h).ApplyAsync());
+        Assert.Equal(1, done.ChargesLinked);
+        Assert.Equal(1, done.LeftAsQuestions);
+        Assert.Single((await With(b, h => h.Expenses.GetAsync(typed.Expense!.Id))).Charges);
+        Assert.Equal(suppliersBefore, (await With(b, h => h.Suppliers.ListAsync())).Count);
+
+        // A second run finds nothing more to do.
+        var second = await With(b, h => Tidy(h).ApplyAsync());
+        Assert.Equal(0, second.ChargesLinked + second.Merged + second.ExpensesFromCharges + second.CategoriesFilled);
     }
+
+    private static TidyService Tidy(BooksHarness h) => new(h.Db, h.Tenant, h.Expenses, h.Intake);
 
     [Fact]
     public async Task ASalary_ToldByTheButtonAndByTheBank_IsCountedOnce()

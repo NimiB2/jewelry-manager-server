@@ -181,6 +181,11 @@ public record TidyActions(
     int CategoryFills, int SupplierDefaults, int ChargeLinks, int Merges, int ExpensesFromCharges, int IgnoredCharges,
     int ChargesUnknownPayee, int ChargesAmbiguous);
 
+/// <summary>What the tidy-up did, and how many charges are left as questions.</summary>
+public record TidyResultResponse(
+    int CategoriesFilled, int SuppliersLearned, int ChargesLinked, int Merged, int ExpensesFromCharges, int ChargesIgnored, int Skipped,
+    int LeftAsQuestions);
+
 // ── Settings of the books ──
 
 /// <summary>The VAT rate is shown for reference only: it is the "vat" fee of the pricing settings.</summary>

@@ -89,6 +89,9 @@ public class BooksController(
     [HttpGet("tidy")]
     public Task<TidyPreviewResponse> Tidy() => tidy.PreviewAsync();
 
+    [HttpPost("tidy/apply")]
+    public Task<TidyResultResponse> ApplyTidy() => tidy.ApplyAsync();
+
     [HttpGet("migration")]
     public Task<MigrationStatusResponse> Migration() => maintenance.StatusAsync();
 
