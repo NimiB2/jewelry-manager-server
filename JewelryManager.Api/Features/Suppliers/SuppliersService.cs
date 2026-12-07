@@ -116,12 +116,15 @@ public class SuppliersService(AppDbContext db, CurrentUserAccessor tenant)
         await db.SupplierAliases.Where(a => a.BusinessId == businessId && ids.Contains(a.SupplierId))
             .ExecuteUpdateAsync(s => s.SetProperty(a => a.SupplierId, target.Id));
 
-        target.TaxId ??= sources.Select(s => s.TaxId).FirstOrDefault(t => t is not null);
+        // The tax id moves to the target. The sources lose it in a save of their own first: in one save the
+        // database may see the target take it while a source still has it, and the unique index refuses that.
+        var taxId = target.TaxId ?? sources.Select(s => s.TaxId).FirstOrDefault(t => t is not null);
+        foreach (var source in sources) source.TaxId = null;
+        await db.SaveChangesAsync();
+
+        target.TaxId = taxId;
         target.DefaultCategoryId ??= sources.Select(s => s.DefaultCategoryId).FirstOrDefault(c => c is not null);
         target.IsProvisional = false;
-
-        // The tax id moves to the target, so the source rows must lose it before the unique index sees two.
-        foreach (var source in sources) source.TaxId = null;
         await db.SaveChangesAsync();
 
         db.Suppliers.RemoveRange(sources);

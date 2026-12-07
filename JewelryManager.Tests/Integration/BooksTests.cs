@@ -228,6 +228,16 @@ public class BooksTests(PostgresFixture pg)
     }
 
     [Fact]
+    public async Task JoiningASupplierWithATaxId_IntoOneWithout_KeepsTheTaxId()
+    {
+        var b = pg.BusinessZ;
+        var withTax = await With(b, h => h.Suppliers.CreateAsync(new SaveSupplierDto("שירות ענן לדוגמה בעמ", "512345670", null)));
+        var plain = await With(b, h => h.Suppliers.CreateAsync(new SaveSupplierDto("CLOUDSERVICE.COM", null, null)));
+        var joined = await With(b, h => h.Suppliers.MergeAsync(new MergeSuppliersDto(plain.Id, [withTax.Id])));
+        Assert.Equal("512345670", joined.TaxId);
+    }
+
+    [Fact]
     public async Task NoReceipt_ClosesTheQuestion_AndForTheSupplierAlwaysClosesItsNextOnes()
     {
         var b = pg.BusinessZ;
