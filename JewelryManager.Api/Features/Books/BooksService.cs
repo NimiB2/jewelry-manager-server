@@ -89,7 +89,97 @@ public class BooksService(
             expenses.Where(IsVatPayment).Sum(e => e.Amount),
             Math.Round(sold - vatOnSales - (spent - vatOnExpenses), 2),
             vat, occurrences, drawn, draw, marketing, material, soldOrders, alerts,
-            await HoursSalaryAsync(businessId, incomes));
+            await HoursSalaryAsync(businessId, incomes),
+            await AccountAsync(businessId, from, to, occurrences, settings.VatReportingMonths, orderIds));
+    }
+
+    private async Task<AccountMonth> AccountAsync(
+        Guid businessId, DateOnly from, DateOnly to, List<OccurrenceResponse> occurrences, int vatMonths, List<Guid> orderIds)
+    {
+        var withReceipt = db.ExpenseDocuments.Select(l => l.ExpenseId);
+        var noReceiptSuppliers = db.Suppliers.Where(s => s.BusinessId == businessId && !s.ReceiptExpected).Select(s => s.Id);
+        var vatCategories = db.CostCategories.Where(c => c.BusinessId == businessId && c.IsVatPayment).Select(c => c.Id);
+        var missing = await db.Expenses.CountAsync(e => e.BusinessId == businessId && e.Date >= from && e.Date <= to && !e.NoReceiptNeeded
+            && !withReceipt.Contains(e.Id)
+            && !(e.SupplierId != null && noReceiptSuppliers.Contains(e.SupplierId.Value))
+            && !(e.CategoryId != null && vatCategories.Contains(e.CategoryId.Value)));
+
+        var finals = await db.Orders.AsNoTracking().Where(o => orderIds.Contains(o.Id)).ToDictionaryAsync(o => o.Id, o => o.FinalAmount);
+        var paid = (await db.OrderPayments.AsNoTracking().Where(p => p.OrderId != null && orderIds.Contains(p.OrderId.Value)).ToListAsync())
+            .GroupBy(p => p.OrderId!.Value).ToDictionary(g => g.Key, g => OrderPaymentsService.Net(g));
+        var notFullyPaid = finals.Count(o => paid.GetValueOrDefault(o.Key) < o.Value - 0.5m);
+
+        // VAT of a period is paid by the 15th of the month after it ends.
+        var period = Months.VatPeriodOf(from, vatMonths);
+        var (_, periodEnd) = Months.VatPeriodRange(period, vatMonths);
+        var due = new DateOnly(periodEnd.Year, periodEnd.Month, 1).AddMonths(1).AddDays(14);
+
+        return new AccountMonth(
+            occurrences.Where(o => o.State == OccurrenceState.Arrived).Sum(o => o.ActualAmount ?? o.ExpectedAmount),
+            occurrences.Sum(o => o.ActualAmount ?? o.ExpectedAmount),
+            missing, notFullyPaid, due, period);
+    }
+
+    /// <summary>
+    /// What the business earned: sales without the VAT that is not hers, less what the orders cost and what
+    /// running the business cost (all without VAT), then her salary by hours. Tax advances are not costs of the
+    /// profit (they are paid from it), so they stay out. A month, or a whole year when month is null.
+    /// </summary>
+    public async Task<EarningsResponse> EarningsAsync(int year, int? month)
+    {
+        if (year is < 2000 or > 2100) throw new BadRequestException("Invalid year");
+        if (month is < 1 or > 12) throw new BadRequestException("Invalid month");
+        await finances.EnsureIncomeForCompletedOrdersAsync();
+        var businessId = tenant.GetBusinessId();
+
+        var (from, to) = month is { } m ? Months.Range($"{year:0000}-{m:00}") : (new DateOnly(year, 1, 1), new DateOnly(year, 12, 31));
+        var (prevFrom, prevTo) = month is { } pm
+            ? Months.Range(Months.Of(new DateOnly(year, pm, 1).AddMonths(-1)))
+            : (new DateOnly(year - 1, 1, 1), new DateOnly(year - 1, 12, 31));
+
+        var current = await EarnedAsync(businessId, from, to);
+        var previous = await EarnedAsync(businessId, prevFrom, prevTo);
+
+        var ids = current.Incomes.Where(i => i.OrderId != null).Select(i => i.OrderId!.Value).ToList();
+        var orders = await db.Orders.AsNoTracking().Where(o => ids.Contains(o.Id)).ToDictionaryAsync(o => o.Id);
+        var fallback = await db.Settings.AsNoTracking().Where(s => s.BusinessId == businessId).Select(s => s.LaborHourRate).FirstOrDefaultAsync();
+        var lines = current.Incomes
+            .Where(i => i.OrderId != null && (i.WorkHours ?? 0) > 0 && orders.ContainsKey(i.OrderId.Value))
+            .Select(i =>
+            {
+                var o = orders[i.OrderId!.Value];
+                var rate = i.LaborHourRate ?? fallback;
+                return new SalaryOrder(o.Id, o.Number, o.Customer, i.WorkHours!.Value, rate, Math.Round(i.WorkHours!.Value * rate, 2));
+            })
+            .OrderByDescending(s => s.Salary).ToList();
+
+        return new EarningsResponse(
+            month is { } p ? $"{year:0000}-{p:00}" : $"{year:0000}", from, to,
+            current.Salary.Amount, current.Salary.Hours, current.Salary.Rate, lines,
+            current.Sales, current.Vat, current.OrderCosts, current.BusinessCosts,
+            current.Before, current.Before - current.Salary.Amount,
+            current.Salary.Hours > 0 ? Math.Round((current.Sales - current.Vat) / current.Salary.Hours, 2) : null,
+            previous.Sales == 0 && previous.Salary.Amount == 0 ? null : new EarningsCompare(previous.Sales, previous.Salary.Amount, previous.Before));
+    }
+
+    private sealed record Earned(List<Income> Incomes, decimal Sales, decimal Vat, decimal OrderCosts, decimal BusinessCosts, decimal Before, HoursSalary Salary);
+
+    private async Task<Earned> EarnedAsync(Guid businessId, DateOnly from, DateOnly to)
+    {
+        var rate = await BooksSettings.VatRateAsync(db, businessId);
+        var incomes = await db.Incomes.AsNoTracking().Where(i => i.BusinessId == businessId && i.Date >= from && i.Date <= to).ToListAsync();
+        var categories = await db.CostCategories.AsNoTracking().Where(c => c.BusinessId == businessId).ToDictionaryAsync(c => c.Id);
+        var expenses = await db.Expenses.AsNoTracking().Where(e => e.BusinessId == businessId && e.Date >= from && e.Date <= to).ToListAsync();
+
+        CostBucket BucketOf(Expense e) => e.CategoryId is { } c && categories.TryGetValue(c, out var cat) ? cat.Bucket : CostBucket.Operations;
+        decimal Net(Expense e) => e.Amount - (e.VatAmount ?? 0);
+
+        var sales = incomes.Sum(i => i.Amount);
+        var vat = VatMath.Inside(sales, rate);
+        var orderCosts = Math.Round(expenses.Where(e => BucketOf(e) == CostBucket.OrderCosts).Sum(Net), 2);
+        var business = Math.Round(expenses.Where(e => BucketOf(e) is CostBucket.Operations or CostBucket.Marketing).Sum(Net), 2);
+        var salary = await HoursSalaryAsync(businessId, incomes);
+        return new Earned(incomes, sales, vat, orderCosts, business, Math.Round(sales - vat - orderCosts - business, 2), salary);
     }
 
     // The same salary the analysis shows: work hours of the month's orders times the rate each was priced with.

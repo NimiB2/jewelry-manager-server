@@ -25,6 +25,28 @@ public record MaterialSummary(decimal Expected, decimal Actual, int OrdersWithou
 /// <summary>Her salary by the hours the month's orders took, at the hourly rate each order was priced with.</summary>
 public record HoursSalary(decimal Amount, decimal Hours, decimal Rate);
 
+/// <summary>What the business earned in a month or a year: the salary by hours and the profit before and after it.</summary>
+public record EarningsResponse(
+    string Period,
+    DateOnly From,
+    DateOnly To,
+    decimal Salary,
+    decimal Hours,
+    decimal Rate,
+    List<SalaryOrder> Orders,
+    decimal Sales,
+    decimal VatOnSales,
+    decimal OrderCosts,
+    decimal BusinessCosts,
+    decimal ProfitBeforeSalary,
+    decimal ProfitAfterSalary,
+    decimal? SalesPerHour,
+    EarningsCompare? Previous);
+
+public record SalaryOrder(Guid OrderId, int Number, string? Customer, decimal Hours, decimal Rate, decimal Salary);
+
+public record EarningsCompare(decimal Sales, decimal Salary, decimal ProfitBeforeSalary);
+
 public record SoldOrder(Guid IncomeId, Guid? OrderId, int? OrderNumber, string Description, DateOnly Date, decimal Amount, decimal Received);
 
 public record MonthResponse(
@@ -45,7 +67,12 @@ public record MonthResponse(
     MaterialSummary Material,
     List<SoldOrder> SoldOrders,
     int StoreOrderAlerts,
-    HoursSalary Salary);
+    HoursSalary Salary,
+    AccountMonth Account);
+
+/// <summary>The month as the bank account saw it, for the screen that answers "what happened in my account".</summary>
+public record AccountMonth(
+    decimal RecurringPaid, decimal RecurringTotal, int MissingReceipts, int OrdersNotFullyPaid, DateOnly VatDueDate, string VatPeriod);
 
 public record VatPeriodResponse(
     string Period, DateOnly From, DateOnly To, decimal Sales, decimal VatOnSales, decimal Purchases, decimal VatOnPurchases,

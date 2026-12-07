@@ -229,6 +229,12 @@ public class BooksTests(PostgresFixture pg)
         Assert.Equal(90, month.Draw.StaysInBusiness); // the VAT set aside stays in the business
         Assert.Equal(500, month.Profit); // 1000 without VAT, less 500 without VAT
 
+        // Salary and profit: the VAT on the sales is not hers, and the VAT payment is not a cost.
+        var earned = await With(b, h => h.Books.EarningsAsync(2031, 1));
+        Assert.Equal(180, earned.VatOnSales);
+        Assert.Equal(500, earned.BusinessCosts);
+        Assert.Equal(500, earned.ProfitBeforeSalary);
+
         // The VAT payment settles the period before it (November-December), not January's.
         var periods = await With(b, h => h.Books.VatPeriodsAsync(2030));
         Assert.Equal(700, periods.Single(p => p.Period == "2030-11").Paid);

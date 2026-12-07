@@ -13,6 +13,10 @@ public class BooksController(
     [HttpGet("month/{month}")]
     public Task<MonthResponse> Month(string month) => books.MonthAsync(month);
 
+    /// <summary>Salary and profit of a month, or of the whole year without month.</summary>
+    [HttpGet("earnings/{year:int}")]
+    public Task<EarningsResponse> Earnings(int year, int? month) => books.EarningsAsync(year, month);
+
     [HttpGet("vat/{year:int}")]
     public Task<List<VatPeriodResponse>> Vat(int year) => books.VatPeriodsAsync(year);
 
