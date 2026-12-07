@@ -178,6 +178,23 @@ public class InboxService(
     }
 
     /// <summary>
+    /// A business expense with no receipt (insurance, a fee, a tax): it is complete as it is. With always, the
+    /// supplier never gives receipts, so its other and next expenses are complete too.
+    /// </summary>
+    public async Task NoReceiptAsync(Guid expenseId, bool always)
+    {
+        var businessId = tenant.GetBusinessId();
+        var expense = await db.Expenses.FirstOrDefaultAsync(e => e.Id == expenseId && e.BusinessId == businessId)
+            ?? throw new NotFoundException("Expense not found");
+        expense.NoReceiptNeeded = true;
+        expense.UpdatedAt = DateTime.UtcNow;
+        if (always && expense.SupplierId is { } supplierId)
+            await db.Suppliers.Where(s => s.Id == supplierId && s.BusinessId == businessId)
+                .ExecuteUpdateAsync(s => s.SetProperty(x => x.ReceiptExpected, false).SetProperty(x => x.IsProvisional, false));
+        await db.SaveChangesAsync();
+    }
+
+    /// <summary>
     /// An expense that is not of the business at all (private insurance paid from the account): it goes, and
     /// its charge is filed as not an expense. With always, the next charges of the supplier are filed the same
     /// way and its recurring payment stops being expected. One with a receipt is refused: a receipt is never removed.

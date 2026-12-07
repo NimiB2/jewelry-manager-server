@@ -228,6 +228,18 @@ public class BooksTests(PostgresFixture pg)
     }
 
     [Fact]
+    public async Task NoReceipt_ClosesTheQuestion_AndForTheSupplierAlwaysClosesItsNextOnes()
+    {
+        var b = pg.BusinessZ;
+        var first = await With(b, h => h.Intake.CreateManualAsync(new SaveExpenseDto(D(2040, 3, 1), 210, "ביטוח", SupplierName: "ביטוח עסק לדוגמה")));
+        await With(b, h => h.Inbox.NoReceiptAsync(first.Expense!.Id, always: true));
+        Assert.NotEqual(ExpenseStatus.MissingReceipt, (await With(b, h => h.Expenses.GetAsync(first.Expense!.Id))).Status);
+
+        var next = await With(b, h => h.Intake.CreateManualAsync(new SaveExpenseDto(D(2040, 4, 1), 210, "ביטוח", SupplierName: "ביטוח עסק לדוגמה")));
+        Assert.NotEqual(ExpenseStatus.MissingReceipt, (await With(b, h => h.Expenses.GetAsync(next.Expense!.Id))).Status);
+    }
+
+    [Fact]
     public async Task AnExpenseThatIsNotOfTheBusiness_Goes_ButOneWithAReceiptStays()
     {
         var b = pg.BusinessZ;

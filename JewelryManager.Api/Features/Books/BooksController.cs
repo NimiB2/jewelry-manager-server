@@ -83,6 +83,13 @@ public class BooksController(
         return NoContent();
     }
 
+    [HttpPost("expenses/{expenseId:guid}/no-receipt")]
+    public async Task<IActionResult> NoReceipt(Guid expenseId, IgnoreChargeDto dto)
+    {
+        await inbox.NoReceiptAsync(expenseId, dto.AlwaysForThisPayee);
+        return NoContent();
+    }
+
     [HttpPost("expenses/{expenseId:guid}/not-business")]
     public async Task<IActionResult> NotBusiness(Guid expenseId, IgnoreChargeDto dto)
     {
